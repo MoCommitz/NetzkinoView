@@ -18,6 +18,7 @@ public sealed class BrowseQuery
     [Range(0, 10)] public double? MinRating { get; set; }
     [Range(0, int.MaxValue)] public int? MinVotes { get; set; }
     [RegularExpression("rated|unknown")] public string? RatingStatus { get; set; }
+    [RegularExpression("hide|exact|possible|none|unchecked")] public string? Library { get; set; }
     [RegularExpression("title|reverse|newest|oldest|expiry|added|rating|votes")] public string? Sort { get; set; }
     [Range(1, 1000000)] public int Page { get; set; } = 1;
 }
@@ -25,7 +26,8 @@ public sealed class BrowseQuery
 public sealed record MovieCard(long Id, string Title, int? Year, int? Fsk, string[] Genres,
     string[] Stars, string? Director, string? Imdb, bool? Drm, string[] Offers, long? End,
     string License, string? Description, string? Production, bool HasPoster,
-    double? Rating, long? Votes, string? OriginalTitle, string? TitleType, int? ImdbYear, int? Minutes);
+    double? Rating, long? Votes, string? OriginalTitle, string? TitleType, int? ImdbYear, int? Minutes,
+    string LibraryMatch, int MatchCount);
 
 public sealed record MoviePage(List<MovieCard> Items, int Total, int Page, int Pages,
     string[] Genres, string Country, int Days);
@@ -65,7 +67,7 @@ public sealed partial class Catalog
             _ => "title COLLATE NK_TITLE"
         };
 
-        const string filtered = """
+        const string filtered = $"""
             WITH latest AS (
                 SELECT finished FROM sync_runs WHERE state IN ('Success','Partial') ORDER BY rowid DESC LIMIT 1
             ), classified AS (
@@ -76,7 +78,11 @@ public sealed partial class Catalog
                     WHEN NOT EXISTS (SELECT 1 FROM json_each(countries) WHERE value=$country COLLATE NOCASE) THEN 'outside'
                     WHEN end <= $until THEN 'expiring' ELSE 'active' END AS state
                 FROM films LEFT JOIN imdb_titles ON imdb_titles.tconst=films.imdb AND $enabled
+                {MatchJoin}
                 WHERE ($search='' OR nk_matches(title,director,stars,imdb))
+                  AND ($library IS NULL OR ($library='hide' AND match_kind IS NOT 'exact')
+                    OR ($library='possible' AND match_kind='ambiguous')
+                    OR coalesce(match_kind,'unchecked')=$library)
                   AND ($minRating IS NULL OR rating >= $minRating)
                   AND ($minVotes IS NULL OR votes >= $minVotes)
                   AND ($ratingStatus IS NULL OR ($ratingStatus='rated' AND rating IS NOT NULL)
@@ -97,6 +103,7 @@ public sealed partial class Catalog
         Set("now", now.ToUnixTimeMilliseconds());
         Set("until", now.AddDays(config.ExpiryDays).ToUnixTimeMilliseconds());
         Set("search", term);
+        Set("library", query.Library);
         Set("enabled", config.EnableImdb);
         Set("minRating", query.MinRating);
         Set("minVotes", query.MinVotes);
@@ -116,7 +123,7 @@ public sealed partial class Catalog
         int page = Math.Clamp(query.Page, 1, pages);
         Set("offset", (page - 1) * size);
         Set("limit", size);
-        cmd.CommandText = filtered + " SELECT id,title,year,fsk,genres,stars,director,imdb,drm,offers,end,state,raw,rating,votes,original_title,title_type,start_year,minutes"
+        cmd.CommandText = filtered + " SELECT id,title,year,fsk,genres,stars,director,imdb,drm,offers,end,state,raw,rating,votes,original_title,title_type,start_year,minutes,match_kind,candidates"
             + where + $" ORDER BY {order},title COLLATE NK_TITLE,id LIMIT $limit OFFSET $offset";
         var items = new List<MovieCard>();
         using var row = cmd.ExecuteReader();
@@ -132,7 +139,8 @@ public sealed partial class Catalog
                 Text(post, "content", 3000), post.TryGetProperty("custom_fields", out var fields)
                     ? Text(fields, "productionCountry", 120) : null, PosterUri(post) != null,
                 row[13] as double?, row[14] as long?, row[15] as string, row[16] as string,
-                row.IsDBNull(17) ? null : row.GetInt32(17), row.IsDBNull(18) ? null : row.GetInt32(18)));
+                row.IsDBNull(17) ? null : row.GetInt32(17), row.IsDBNull(18) ? null : row.GetInt32(18),
+                row[19] as string ?? "unchecked", row.IsDBNull(20) ? 0 : row.GetInt32(20)));
         }
         return new(items, total, page, pages, genres.ToArray(), config.Country, config.ExpiryDays);
     }

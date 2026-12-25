@@ -17,10 +17,15 @@ const path = require('node:path');
         const canvas = document.createElement('canvas');
         const image = canvas.toDataURL('image/jpeg').split(',')[1];
         let run = null;
+        let library = {Completed:null,Exact:0,Possible:0,Unchecked:25,Scanned:0};
         let config = { Country:'DE', ExpiryDays:30, EnableImdb:false };
         let state = 'Idle';
         window.ApiClient = {
           ajax: async ({url}) => {
+            if (url.endsWith('Library')) {
+              library = {Completed:'2026-12-25T10:00:00Z',Exact:1,Possible:1,Unchecked:0,Scanned:40};
+              return library;
+            }
             if (url.includes('/Imdb')) {
               state = url.endsWith('/Cancel') ? 'Cancelled' : 'Ratings';
               return;
@@ -31,6 +36,7 @@ const path = require('node:path');
           getPluginConfiguration: async () => ({...config}),
           updatePluginConfiguration: async (_, settings) => { config = settings; },
           getJSON: async url => {
+            if (url.endsWith('Library')) return {Running:false,Data:library};
             if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
             if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
             if (url.endsWith('Status')) return { Films:25, Categories:1, Licensed:25, Expiring:1 };
@@ -42,6 +48,7 @@ const path = require('node:path');
             return { Page:page, Pages:n===25?2:1, Total:n, Genres:['Drama'], Country:'DE', Days:30,
               Items:Array.from({ length:page===2?1:Math.min(n,24) }, (_,i) => ({
                 Title:'Film ' + i, Id:i+1, HasPoster:true, Year:2001, Fsk:0, Genres:['Drama'],
+                LibraryMatch:library.Completed ? ['exact','possible'][i] || 'none' : 'unchecked',
                 ...(config.EnableImdb && !i ? {Rating:7.8, Votes:12345, Minutes:102, OriginalTitle:'Original'} : {}),
                 Stars:['Clara'], Offers:['avod'], License:'active', Description:'<b>Text</b>' })) };
           }
@@ -55,6 +62,10 @@ const path = require('node:path');
       await p.getByText(/Abgebrochen/).waitFor();
       await cards.first().locator('img').waitFor();
       assert.equal(await cards.count(),24);
+      await p.click('#nkCompare');
+      await p.getByText(/1 vorhanden · 1 unsicher/).waitFor();
+      await cards.first().getByText('✓ In Jellyfin').waitFor();
+      await cards.nth(1).getByText('Titel + Jahr?').waitFor();
       assert.equal(await p.locator('#nkImdbPanel').isVisible(),false);
       await p.click('#nkAdmin summary');
       await p.check('#nkEnableImdb');
@@ -69,11 +80,14 @@ const path = require('node:path');
       assert.ok(await p.locator('#nkDetail').isVisible());
       assert.equal(await p.locator('#nkInfo p').textContent(),'<b>Text</b>');
       assert.match(await p.locator('#nkInfo').textContent(),/102 min/);
+      assert.match(await p.locator('#nkInfo').textContent(),/gleiche IMDb-ID/);
       await p.keyboard.press('Escape');
       await p.click('#nkNext');
       await p.waitForFunction(() => document.querySelector('#nkPosition').textContent === '2 / 2');
       assert.equal(await cards.count(),1);
       await p.click('#nkToggle');
+      await p.selectOption('[name=library]', 'hide');
+      await p.waitForFunction(() => window.lastQuery.get('library') === 'hide');
       await p.fill('[name=minVotes]', '10000');
       await p.fill('[name=minRating]', '7.5');
       await p.selectOption('[name=sort]', 'rating');

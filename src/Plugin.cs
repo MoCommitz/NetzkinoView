@@ -39,18 +39,21 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         Instance = this;
     }
 
-    public override string Name => "NetzkinoView";
+    private const string PluginName = "NetzkinoView";
+    public override string Name => PluginName;
     public override Guid Id => new("7c7b33fb-8528-47d8-a9bd-61831275ae27");
     public override string Description => "Filme entdecken, den lokalen Katalog durchsuchen und Lizenzzeiträume prüfen.";
 
-    public IEnumerable<PluginPageInfo> GetPages()
-    {
-        yield return new PluginPageInfo
+    public IEnumerable<PluginPageInfo> GetPages() => [DashboardPage()];
+
+    public static PluginPageInfo DashboardPage() => new()
         {
-            Name = Name,
+            Name = PluginName,
+            DisplayName = PluginName,
+            EnableInMainMenu = true,
+            MenuIcon = "movie",
             EmbeddedResourcePath = "Jellyfin.Plugin.NetzkinoView.config.html"
         };
-    }
 }
 
 public sealed class ServiceRegistrator : IPluginServiceRegistrator
@@ -59,6 +62,8 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton(_ => new Catalog(Plugin.Instance.DataFolderPath));
         services.AddHostedService<DatabaseStartup>();
+        services.AddSingleton<ILocalMovies, JellyfinMovies>();
+        services.AddSingleton<LibraryMatcher>();
         services.AddHttpClient("NetzkinoView.IMDb", c => c.Timeout = TimeSpan.FromSeconds(45))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {

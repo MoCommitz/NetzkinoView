@@ -2,6 +2,22 @@
 
 Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Diese Version enthält keine Streaming- oder Downloadfunktion.
 
+## Seitenleiste und Bibliotheksabgleich ab 0.5.0
+
+Im Web-Dashboard erscheint NetzkinoView in der linken Seitenleiste unter **Plugins**. Der bisherige Zugang über die Plugin-Einstellungen bleibt bestehen. Die Seite ist für Administratoren vorgesehen. Der Menüeintrag gehört zur Serververwaltung und erscheint deshalb nicht automatisch auf der Startseite oder in TV-Apps.
+
+Mit **Bibliothek abgleichen** startest du den ersten Abgleich. Der tägliche Standardtermin ist 04:30 Uhr Serverzeit. Den Trigger kannst du unter „Geplante Aufgaben“ anpassen. Nach Änderungen an der lokalen Bibliothek den Abgleich erneut starten oder den nächsten Lauf abwarten. Die Anzeige beruht auf dem Jellyfin-Index und überprüft keine Dateien auf dem Datenträger.
+
+| Anzeige | Bedeutung |
+|---|---|
+| In Jellyfin | Mindestens ein lokaler Film hat dieselbe IMDb-Provider-ID. Unterschiedliche Schnittfassungen können dieselbe ID verwenden. |
+| Titel + Jahr? | Ein lokaler Film passt nach Titel und Jahr. Mindestens eine IMDb-ID fehlt. |
+| Mehrdeutig | Mehrere mögliche Treffer über Titel und Jahr. |
+| Kein Treffer | Der Abgleich hat keine passende Zuordnung gefunden. |
+| Ungeprüft | Noch kein Abgleich oder die Identitätsdaten des Katalogfilms haben sich geändert. |
+
+Der Filter **Vorhandene ausblenden** blendet nur Treffer mit identischer IMDb-ID aus. Der Abgleich benötigt keinen IMDb-Datenabruf. Er liest serverweit lokale Filme aus Jellyfin und speichert nur das Ergebnis und die Trefferzahl pro Katalogfilm in der Plugin-Datenbank. Er verändert keine Medien oder Jellyfin-Metadaten. Vor der Migration von 0.4.0 wird eine Sicherung unter `netzkinoview-v3.backup.db` angelegt.
+
 ## IMDb ab 0.4.0
 
 Die optionale Anreicherung ist standardmäßig aus. Vor der Aktivierung die [IMDb-Datensatzbeschreibung](https://developer.imdb.com/non-commercial-datasets/) und [Nutzungsbedingungen](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX) für persönliche, nichtkommerzielle Nutzung prüfen. Keine IMDb-Daten im Pluginpaket oder Repository weitergeben.

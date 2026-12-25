@@ -30,8 +30,8 @@ public sealed partial class Catalog(string directory)
         using var cmd = db.CreateCommand();
         cmd.CommandText = "PRAGMA user_version";
         var version = (long)cmd.ExecuteScalar()!;
-        if (version > 3) throw new InvalidDataException("Unbekannte Schemaversion.");
-        if (version is 1 or 2)
+        if (version > 4) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version is 1 or 2 or 3)
         {
             using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -80,6 +80,18 @@ public sealed partial class Catalog(string directory)
                     original_title TEXT, title_type TEXT, start_year INTEGER, minutes INTEGER);
                 CREATE TABLE imdb_status(id INTEGER PRIMARY KEY CHECK(id=1), completed TEXT NOT NULL);
                 PRAGMA user_version=3;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        if (version < 4)
+        {
+            cmd.CommandText = """
+                CREATE TABLE library_matches(film INTEGER PRIMARY KEY REFERENCES films(id),
+                    matched_title TEXT NOT NULL, matched_year INTEGER, matched_imdb TEXT,
+                    match_kind TEXT NOT NULL, candidates INTEGER NOT NULL);
+                CREATE TABLE library_status(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    completed TEXT NOT NULL, scanned INTEGER NOT NULL);
+                PRAGMA user_version=4;
                 """;
             cmd.ExecuteNonQuery();
         }
