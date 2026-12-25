@@ -9,6 +9,12 @@ Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming ist nicht integriert.
 - **Einstellungen** bündelt Downloadziel, Parallelität (1 bis 4, Standard 1), Limit pro Übertragung in KiB/s (0 für unbegrenzt), Land, IMDb und lokalen Import. Das Limit greift ab dem nächsten Start oder Fortsetzen. Eine kleinere Parallelität lässt laufende Aufträge fertig werden.
 - **Info** zeigt die installierte Version, den Projektlink und bis zu 100 Downloadereignisse. Pro Auftrag bleiben die letzten 40 Ereignisse gespeichert.
 
+### Laufzeit und Dateivergleich ab 0.7.1
+
+Unter **Einstellungen → Zweiten SHA-256-Durchlauf überspringen** kannst du das erneute Lesen nach der Medienprüfung abschalten. Standardmäßig bleibt der Vergleich aktiv. Die Einstellung gilt serverweit ab dem nächsten Start oder Fortsetzen eines Downloads. Bei übersprungenem Vergleich prüft das Plugin weiterhin die Dateigröße und Medieninformationen. Inhaltsänderungen gleicher Länge können unentdeckt bleiben. Beim Wiederaufnehmen einer Teildatei und bei einem erneuten Bibliotheksscan bleiben die bisherigen Hashprüfungen erhalten.
+
+**Downloads** zeigt den ersten Start, die aktive Gesamtdauer ohne Pausen und die Zeit im aktuellen Schritt. Die Restzeit gilt für den laufenden Übertragungs- oder Prüfvorgang. Sie basiert auf den letzten bis zu fünf vollständigen Prozentpunkten. Für die Medienprüfung liefert Jellyfin keine messbaren Zwischenschritte.
+
 ### Die sechs Schritte eines Auftrags
 
 1. Freigabe, Ziel und Speicher prüfen.

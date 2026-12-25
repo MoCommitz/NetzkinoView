@@ -8,7 +8,9 @@ public sealed record JobEvent(DateTimeOffset Time, int Step, string Text);
 public sealed record DownloadJob(Guid Id, long FilmId, Guid Owner, string Target, string Title,
     string Identity, string Created, string State = "Queued", long Bytes = 0, long? Total = null,
     string? Tag = null, string? Message = null, string? Digest = null, string? Destination = null,
-    int Step = 0, long Hashed = 0, string? Quality = null, JobEvent[]? Events = null, bool ChecksumMismatch = false)
+    int Step = 0, long Hashed = 0, string? Quality = null, JobEvent[]? Events = null, bool ChecksumMismatch = false,
+    bool VerificationSkipped = false, DateTimeOffset? Started = null, long ActiveMs = 0,
+    long StepMs = 0, DateTimeOffset? SampledAt = null, long? RemainingSeconds = null)
 {
     public DownloadJob Record(string text) => this with
     {

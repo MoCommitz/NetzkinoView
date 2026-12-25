@@ -16,6 +16,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public string DownloadTarget { get; set; } = "";
     public int ParallelDownloads { get; set; } = 1;
     public int LimitKiB { get; set; }
+    public bool SkipDownloadVerification { get; set; }
     public bool ConfirmDownloadRights { get; set; }
     private string _country = "DE";
     private int _expiryDays = 30;

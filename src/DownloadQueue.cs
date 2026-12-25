@@ -207,14 +207,36 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
     private async Task ExecuteJob(DownloadJob job, Transfer transfer)
     {
         var token = transfer.Cancellation.Token;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var previousMs = job.ActiveMs;
+        var started = job.Started ?? DateTimeOffset.UtcNow;
+        var skipVerification = host.SkipDownloadVerification;
+        long stepStart = 0;
+        ProgressEstimate estimate = new();
+        bool prefix = false;
         void Save(DownloadJob next, long speed = 0)
         {
+            var elapsed = clock.ElapsedMilliseconds;
+            var readingPrefix = next.Step == 2 && next.Hashed < next.Bytes;
+            if (prefix != readingPrefix) estimate = new();
+            prefix = readingPrefix;
+            long? remaining = null;
+            if (next.Step is 2 or 4 && next.State is "Running" or "Indexing" or "Finalizing")
+            {
+                var total = prefix ? next.Bytes : next.Total ?? 0;
+                var done = prefix || next.Step == 4 ? next.Hashed : next.Bytes;
+                remaining = estimate.Observe(done, total, elapsed);
+            }
+            next = next with { Started = started, ActiveMs = previousMs + elapsed, StepMs = elapsed - stepStart,
+                SampledAt = DateTimeOffset.UtcNow, RemainingSeconds = remaining };
             catalog.SaveJob(next);
             job = next;
             Interlocked.Exchange(ref transfer.Speed, speed);
         }
         void Step(int number, string text)
         {
+            stepStart = clock.ElapsedMilliseconds;
+            estimate = new();
             Save((job with { Step = number, Hashed = 0 }).Record(text));
             logger.LogInformation("NetzkinoView {Id} {Step}/6: {Text}", job.Id, number, text);
         }
@@ -285,12 +307,19 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     throw new InvalidDataException();
                 var quality = await host.ValidateAsync(paths.Part, token);
                 Save((job with { Quality = quality }).Record("Medienprüfung bestanden"));
-                if (await Verify(paths.Part) != hash)
+                if (skipVerification)
+                {
+                    paths.CheckStage();
+                    if (new FileInfo(paths.Part).Length != job.Total) throw new InvalidDataException();
+                    job = job with { VerificationSkipped = true };
+                    Step(4, "Dateivergleich laut Einstellung übersprungen");
+                }
+                else if (await Verify(paths.Part) != hash)
                 {
                     job = job with { ChecksumMismatch = true };
                     throw new InvalidDataException();
                 }
-                Step(5, "Prüfsumme bestätigt, Datei ablegen");
+                Step(5, skipVerification ? "Datei ablegen" : "Prüfsumme bestätigt, Datei ablegen");
                 if (Resolve(job).Paths != paths) throw new InvalidOperationException();
                 paths.CheckStage();
                 lock (_gate)

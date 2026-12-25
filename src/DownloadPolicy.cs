@@ -28,6 +28,7 @@ public interface IDownloadHost
 {
     int ParallelDownloads => 1;
     int LimitKiB => 0;
+    bool SkipDownloadVerification => false;
     string Country { get; }
     string Selected { get; }
     bool IsAdmin(Guid user);
@@ -41,6 +42,7 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
 {
     public int ParallelDownloads => Plugin.Instance.Configuration.ParallelDownloads;
     public int LimitKiB => Plugin.Instance.Configuration.LimitKiB;
+    public bool SkipDownloadVerification => Plugin.Instance.Configuration.SkipDownloadVerification;
     public string Country => Plugin.Instance.Configuration.Country;
     public string Selected => Plugin.Instance.Configuration.DownloadTarget;
 

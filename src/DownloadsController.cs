@@ -52,10 +52,14 @@ public sealed class DownloadsController(Catalog catalog, DownloadQueue queue, ID
         return Ok(catalog.Jobs().Concat(catalog.Jobs(true)).Select(j =>
         {
             var speed = queue.Speed(j.Id);
+            var running = j.State is "Running" or "Indexing" or "Finalizing";
+            var sinceSample = running && j.SampledAt.HasValue
+                ? Math.Max(0, (long)(DateTimeOffset.UtcNow - j.SampledAt.Value).TotalMilliseconds) : 0L;
             return new
             {
                 j.Id, j.FilmId, j.Title, j.Step, j.Hashed, j.Events, j.ChecksumMismatch, j.Quality, j.Digest, j.State, j.Bytes, j.Total, j.Message, j.Created,
-                Speed = speed, Seconds = speed > 0 ? (j.Total - j.Bytes) / speed : null
+                j.Started, j.VerificationSkipped, ActiveMs = j.ActiveMs + sinceSample, StepMs = j.StepMs + sinceSample,
+                Speed = speed, Seconds = running && sinceSample < 5000 ? j.RemainingSeconds : null
             };
         }));
     }

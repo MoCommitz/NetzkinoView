@@ -50,6 +50,7 @@ public sealed class DownloadTests : IDisposable
         public string Country => "DE";
         public string Selected => "test";
         public int ParallelDownloads { get; set; } = 1;
+        public bool SkipDownloadVerification { get; set; }
         public Func<string,CancellationToken,Task<string>>? Probe;
         public bool Enabled = true;
         public bool Indexed = true;
@@ -269,6 +270,48 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(50L, await queue.SizeAsync(7, default));
         Assert.Equal(1, _http.Calls);
         Assert.Empty(_db.Jobs());
+    }
+
+    [Fact]
+    public void EstimatesFromRecentPercentageBoundaries()
+    {
+        var estimate = new ProgressEstimate();
+        Assert.Null(estimate.Observe(0,1000,0));
+        Assert.Null(estimate.Observe(5,1000,1000));
+        Assert.Equal(198L,estimate.Observe(10,1000,2000));
+        Assert.Equal(94L,estimate.Observe(60,1000,7000));
+        Assert.Null(estimate.Observe(60,1000,14000));
+        Assert.Equal(0L,estimate.Observe(1000,1000,15000));
+        Assert.Null(estimate.Observe(505,1000,16000));
+        Assert.Null(estimate.Observe(510,1000,17000));
+        Assert.Equal(48L,estimate.Observe(520,1000,18000));
+    }
+
+    [Fact]
+    public async Task OptionalSkipKeepsTransferHashAndProbe()
+    {
+        await Import();
+        using var queue = Queue();
+        Assert.False(new PluginConfiguration().SkipDownloadVerification);
+        _host.SkipDownloadVerification = true;
+        var data = "\0\0\0\u0018ftypisomTEST"u8.ToArray();
+        _http.Respond = _ => Reply(data);
+        _host.Probe = async (_,token) =>
+        {
+            await Task.Delay(30,token);
+            return "Test";
+        };
+        queue.Enqueue(7,_admin);
+        await queue.StartAsync(default);
+        var job = await Wait("Done");
+        await queue.StopAsync(default);
+        Assert.True(job.VerificationSkipped);
+        Assert.Equal("Test", job.Quality);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), job.Digest);
+        Assert.Contains(job.Events!, e => e.Step == 4 && e.Text.Contains("übersprungen"));
+        Assert.DoesNotContain(job.Events!, e => e.Text.Contains("Prüfsumme bestätigt"));
+        Assert.NotNull(job.Started);
+        Assert.True(job.ActiveMs > job.StepMs);
     }
 
     [Fact]

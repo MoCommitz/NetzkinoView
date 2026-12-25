@@ -35,7 +35,9 @@
       #nkTabs button:hover{background:#8797ab22}
       #nkLog li{padding:.6em 0;border-bottom:1px solid #8797ab33;overflow-wrap:anywhere}
       #nkJobs .nk-action{margin:.65em .5em 0 0}
-      #nkJobs progress{display:block;margin:.5em 0}
+      #nkJobs .nk-progress{display:flex;align-items:center;gap:.8em;margin:.5em 0}
+      #nkJobs .nk-progress strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+      #nkJobs progress{flex:1;min-width:0;accent-color:#28b9db}
       #nkJobs .nk-steps{display:flex;flex-wrap:wrap;gap:.45em;padding:0;list-style:none;font-size:.83em}
       #nkJobs .nk-steps li{background:#8797ab1a;padding:.45em .65em;border-radius:.5em}
       #nkJobs .nk-steps [aria-current]{background:#087f99;color:white}
@@ -46,7 +48,6 @@
       #nkAdmin input[type=number]{max-width:100%;box-sizing:border-box}
       @media(max-width:540px){#nkTabs{display:grid;grid-template-columns:1fr 1fr}#nkTabs button{padding:.7em .25em}}
       :is(#nkJobs,#nkHistory) article{padding:.9em 0;border-top:1px solid #8797ab44;overflow-wrap:anywhere}
-      #nkJobs progress{width:100%;accent-color:#28b9db}
       #nkTarget{display:block;width:100%;margin:.5em 0 1em;padding:.6em}
       #netzkinoConfig .nk-score{display:block;color:#ffcc55;font-size:.92em;margin:.4em 0;font-weight:600}
       #netzkinoConfig .nk-match{position:absolute;top:.6em;left:.6em;padding:.35em .6em;border-radius:.4em;background:#065548f2;color:#fff;font-size:.78em;font-weight:650}
@@ -141,6 +142,8 @@
         <label>KiB/s je Download<input id="nkLimit" type="number" min="0" max="1000000" required></label>
       </div>
       <p class="nk-muted">0 KiB/s bedeutet unbegrenzt. Das Limit gilt ab dem nächsten Start oder Fortsetzen.</p>
+      <label><input id="nkSkipVerify" type="checkbox" aria-describedby="nkSkipHint"> Zweiten SHA-256-Durchlauf überspringen</label>
+      <p class="nk-muted" id="nkSkipHint">Spart das erneute Lesen der Datei. Der Hash beim Download, die Größenprüfung und die Medienprüfung bleiben aktiv. Änderungen am Dateiinhalt können unentdeckt bleiben. Gilt ab dem nächsten Start oder Fortsetzen.</p>
       <h2>Katalog und IMDb</h2>
       <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
         Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
@@ -241,19 +244,43 @@
       Indexing:'Bibliothek wird aktualisiert',IndexPending:'Aufnahme ausstehend'};
     const mib = n => (n / 1048576).toLocaleString('de-DE',{maximumFractionDigits:1}) + ' MiB';
     const jobPost = path => ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Downloads/' + path)});
+    function duration(seconds) {
+      const n = Math.max(0, Math.floor(seconds));
+      return [Math.floor(n/3600), Math.floor(n/60)%60, n%60].map(x => String(x).padStart(2,'0')).join(':');
+    }
+    function updateClock(line) {
+      const age = line.dataset.tick ? (performance.now() - Number(line.dataset.tick))/1000 : 0;
+      line.textContent = 'Aktiv: ' + duration(Number(line.dataset.active)/1000 + age) +
+        (line.dataset.tick ? ' · Schritt: ' + duration(Number(line.dataset.step)/1000 + age) : '');
+    }
+    let clockTimer;
     function renderJob(job) {
       const box = node('article');
       box.append(node('strong',job.Title + ' · ' + (job.State === 'Running' && job.Step !== 2 ? 'In Arbeit' : jobLabels[job.State])));
-      if (job.Created) box.append(node('div',new Date(job.Created).toLocaleString('de-DE'),'nk-muted'));
+      if (job.Started || job.Created) box.append(node('div',(job.Started ? 'Gestartet: ' : 'Eingereiht: ') +
+        new Date(job.Started || job.Created).toLocaleString('de-DE'),'nk-muted'));
       const running = ['Running','Indexing','Finalizing'].includes(job.State);
-      const steps = ['', 'Vorbereitung','Download und SHA-256','Medienprüfung','SHA-256 prüfen','Datei ablegen','Bibliothek aktualisieren'];
+      if (job.Started) {
+        const line = node('div',null,'nk-clock');
+        line.dataset.active = job.ActiveMs || 0;
+        line.dataset.step = job.StepMs || 0;
+        if (running) line.dataset.tick = performance.now();
+        updateClock(line);
+        box.append(line);
+      }
+      const steps = ['', 'Vorbereitung','Download mit SHA-256','Medienprüfung','Datei mit Download vergleichen','Datei ablegen','Bibliothek aktualisieren'];
+      if (job.VerificationSkipped && job.Step !== 4) {
+        steps[4] = 'Vergleich übersprungen';
+        box.append(node('div','Zweiter SHA-256-Durchlauf übersprungen','nk-muted'));
+      }
       const checking = job.Step === 4 || (job.Step === 2 && job.Hashed < job.Bytes);
-      const indefinite = running && [1,3,5,6].includes(job.Step);
       const total = checking && job.Step === 2 ? job.Bytes : job.Total;
       const done = checking ? job.Hashed : job.Bytes;
       const label = checking && job.Step === 2 ? 'SHA-256 der Teildatei' : steps[job.Step];
+      const measurable = [2,4].includes(job.Step) && total > 0 && Number.isFinite(done);
+      const percent = measurable ? Math.floor(100 * done / total) + ' %' : '';
       if (job.Step) box.append(node('div',job.Step + '/6 · ' + label +
-        (!indefinite && total && [2,4].includes(job.Step) ? ' · ' + Math.floor(100 * done / total) + ' %' : '')));
+        (!running && percent ? ' · ' + percent : '')));
       if (running) {
         const flow = node('ol',null,'nk-steps');
         steps.slice(1).forEach((text,i) => {
@@ -268,10 +295,19 @@
       if (job.Digest) box.append(node('div','SHA-256 des Downloads · ' + job.Digest,'nk-muted'));
       const bar = node('progress');
       bar.setAttribute('aria-label', label || 'Übertragene Daten');
-      if (!indefinite && total) { bar.max = total; bar.value = done; }
-      if (running) box.append(bar);
+      if (running) {
+        const line = node('div',null,'nk-progress');
+        line.append(bar);
+        if (measurable) {
+          bar.max = total;
+          bar.value = done;
+          line.append(node('strong',percent));
+        }
+        box.append(line);
+      }
       box.append(node('div',[mib(job.Bytes),job.Total ? 'von ' + mib(job.Total) : '',
-        job.Speed ? mib(job.Speed) + '/s' : '', job.Seconds != null ? 'noch ca. ' + Math.ceil(job.Seconds/60) + ' min' : '',
+        job.Speed ? mib(job.Speed) + '/s' : '', running && measurable && done < total ?
+          (job.Seconds > 0 ? 'Restzeit im Schritt ca. ' + duration(job.Seconds) : 'Restzeit wird ermittelt …') : '',
         job.Message].filter(Boolean).join(' · '),'nk-muted'));
       function action(name, label) {
         const button = node('button',label,'nk-action');
@@ -599,6 +635,7 @@
     el('Sync').onclick = () => syncAction(false);
     el('Stop').onclick = () => syncAction(true);
     page.addEventListener('pagehide', () => {
+      clearInterval(clockTimer);
       visible = false;
       clearTimeout(downloadTimer);
       listRequest++;
@@ -645,6 +682,10 @@
         s.Licensed + ' im Lizenzzeitraum für das Land · ' + s.Expiring + ' laufen bald aus. Letzter Import: ' + last;
     }
     page.addEventListener('pageshow', async () => {
+      clearInterval(clockTimer);
+      clockTimer = setInterval(() => {
+        if (activePanel === 'Queue') el('Jobs').querySelectorAll('.nk-clock[data-tick]').forEach(updateClock);
+      }, 500);
       visible = true;
       jobs();
       syncStatus();
@@ -652,6 +693,7 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Parallel').value = c.ParallelDownloads || 1;
         el('Limit').value = c.LimitKiB || 0;
+        el('SkipVerify').checked = c.SkipDownloadVerification === true;
         el('Country').value = c.Country;
         el('Days').value = c.ExpiryDays;
         const target = el('Target');
@@ -675,6 +717,7 @@
         c.Country = el('Country').value.toUpperCase();
         c.ParallelDownloads = Number(el('Parallel').value);
         c.LimitKiB = Number(el('Limit').value);
+        c.SkipDownloadVerification = el('SkipVerify').checked;
         c.ExpiryDays = Number(el('Days').value);
         if (!el('Target').disabled) c.DownloadTarget = el('Target').value;
         c.EnableImdb = el('EnableImdb').checked;
