@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.6.0.0",
+        "changelog": "Neue manuelle Downloadverwaltung mit Zielauswahl und Warteschlange. Ohne bestätigte Speicherfreigabe bleiben Downloads für alle Netzkino-Titel gesperrt. Datenbanksicherung vor der Migration.",
+        "timestamp": "2026-12-25T18:48:51Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.6.0/NetzkinoView-0.6.0.zip",
+        "checksum": "8d5f6b88434c1aa2cc55260191203d33",
+        "targetAbi": "12.4.0.0"
+      },
+      {
         "version": "0.5.0.0",
         "changelog": "Neuer Eintrag in der Dashboard-Seitenleiste. Lokale Filme über IMDb-ID oder Titel und Jahr abgleichen. Sichere Treffer ausblenden. Manuell oder täglich um 04:30 Uhr Serverzeit. Sicherung vor der Datenbankmigration.",
         "timestamp": "2026-12-25T18:04:12Z",
