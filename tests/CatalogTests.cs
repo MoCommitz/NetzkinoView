@@ -164,6 +164,88 @@ public sealed class CatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchAndCombineFilters()
+    {
+        await Import("""
+            [{"id":1,"title":"Über den Wolken","genres":["Drama","Music"],"properties":["avod","fast"],
+              "custom_fields":{"Jahr":2001,"Regisseur":"André","Stars":"Élodie, Ida","FSK":0,
+              "drm":false,"IMDb-Link":"tt12345","activeCountries":"DE","licenseStart":"2026-01-01","licenseEnd":"2026-12-30"}},
+             {"id":2,"title":"Zwei","genres":["Dramatik"],"custom_fields":{"Jahr":2000,"drm":true}},
+             {"id":3,"title":"A","content":"<script>test</script>"}]
+            """);
+        MoviePage Find(BrowseQuery q) => _db.Browse(q, new(), Now);
+        foreach (var phrase in new[] { "uber", "ANDRE", "elodie", "ida", "tt12345" })
+            Assert.Equal(1, Assert.Single(Find(new() { Search = phrase }).Items).Id);
+        var result = Find(new() { Genre="Drama", Offer="fast", License="active", Fsk=0, Drm="no", FromYear=2001, ToYear=2001 });
+        Assert.Equal("expiring", Assert.Single(result.Items).License);
+        Assert.Equal(3, result.Genres.Length);
+        Assert.Empty(Find(new() { Search="%' OR 1=1 --" }).Items);
+        Assert.Empty(Find(new() { Genre="Drama", Drm="yes" }).Items);
+        Assert.Equal(3, Assert.Single(Find(new() { Drm="unknown" }).Items).Id);
+        Assert.Equal(2, Find(new() { License="unknown" }).Total);
+        Assert.Equal(0, _db.Browse(new() { License="active" }, new() { Country="AT" }, Now).Total);
+        Assert.Equal(1, Find(new() { Sort="newest" }).Items[0].Id);
+        Assert.Equal(2, Find(new() { Sort="oldest" }).Items[0].Id);
+        Assert.Equal(1, Find(new() { Sort="expiry" }).Items[0].Id);
+        Assert.Equal(3, Find(new() { Sort="title" }).Items[0].Id);
+        Assert.Equal(2, Find(new() { Sort="reverse" }).Items[0].Id);
+    }
+
+    [Theory]
+    [InlineData("https://d3owf1x34yi7gd.cloudfront.net/image/a.jpg", true)]
+    [InlineData("https://pmd.bilder.netzkino.de/bilder/a.jpg", true)]
+    [InlineData("https://pmd.bilder.netzkino.de.example.org/bilder/a.jpg", false)]
+    [InlineData("https://pmd.bilder.netzkino.de/bilder/../x.jpg", false)]
+    [InlineData("https://pmd.bilder.netzkino.de:444/bilder/x.jpg", false)]
+    [InlineData("https://pmd.bilder.netzkino.de/bilder/x.svg", false)]
+    [InlineData("http://pmd.bilder.netzkino.de/bilder/a.jpg", false)]
+    public void PosterAllowList(string thumbnail, bool valid)
+    {
+        Assert.Equal(valid, Catalog.PosterUri(JsonSerializer.SerializeToElement(new { thumbnail })) != null);
+    }
+
+    [Fact]
+    public async Task PosterEndpointHandlesMissingAndInvalidImages()
+    {
+        await Import("""
+            [{"id":1,"title":"Film","thumbnail":"https://pmd.bilder.netzkino.de/bilder/test.jpg"}]
+            """);
+        var api = new CatalogController(_db, NullLogger<CatalogController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var factory = new PosterClient();
+        Assert.IsType<NotFoundResult>(await api.Poster(2, factory, default));
+        Assert.IsType<NotFoundResult>(await api.Poster(1, factory, default));
+        factory.Bytes = new byte[] { 255, 216, 255, 217 };
+        Assert.IsType<OkObjectResult>(await api.Poster(1, factory, default));
+        factory.Bytes = new byte[4 * 1024 * 1024 + 1];
+        Assert.Equal(502, Assert.IsType<StatusCodeResult>(await api.Poster(1, factory, default)).StatusCode);
+    }
+
+    private sealed class PosterClient : HttpMessageHandler, IHttpClientFactory
+    {
+        public byte[] Bytes { get; set; } = "<html>"u8.ToArray();
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("https://pmd.bilder.netzkino.de/bilder/test.jpg", request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(Bytes) });
+        }
+    }
+
+    [Fact]
+    public async Task PagingIsStableForDuplicateTitles()
+    {
+        await Import(JsonSerializer.Serialize(Enumerable.Range(1, 25).Select(id => new { id, title = "A" })));
+        var first = _db.Browse(new(), new(), Now);
+        var last = _db.Browse(new() { Page = 99 }, new(), Now);
+        Assert.Equal(24, first.Items.Count);
+        Assert.Equal(2, last.Page);
+        Assert.Equal(25, Assert.Single(last.Items).Id);
+    }
+
+    [Fact]
     [Trait("Category", "LocalSnapshot")]
     public async Task CompleteSnapshotTwiceAndReopen()
     {
@@ -183,5 +265,15 @@ public sealed class CatalogTests : IDisposable
         var reopened = new Catalog(_path);
         reopened.Initialize();
         Assert.Equal(Status(), reopened.Status("DE", 30, Now));
+        MoviePage Find(BrowseQuery query) => reopened.Browse(query, new(), Now);
+        Assert.Equal(381, Find(new() { Genre="Drama" }).Total);
+        Assert.Equal(673, Find(new() { Drm="no", Offer="avod", License="active" }).Total);
+        Assert.Equal(93, Find(new() { License="expiring" }).Total);
+        var film = Assert.Single(Find(new() { Search="tt0372824" }).Items);
+        Assert.Equal("Die Kinder des Monsieur Mathieu", film.Title);
+        Assert.NotNull(reopened.FindPoster(film.Id));
+        var all = Enumerable.Range(1, 32).SelectMany(p => Find(new() { Page=p }).Items).ToArray();
+        Assert.Equal(767, all.Select(f => f.Id).Distinct().Count());
+        Assert.All(all, f => Assert.True(f.HasPoster));
     }
 }

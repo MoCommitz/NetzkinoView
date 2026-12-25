@@ -1,6 +1,12 @@
 # NetzkinoView
 
-Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Version 0.1.0 importiert einen lokalen Netzkino-Katalog und zeigt die Anzahl der Filme, Kategorien und bald auslaufenden Lizenzen an. Der Katalog ist separat bereitzustellen. Diese Version enthält keine Streaming- oder Downloadfunktion.
+Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Der Katalog ist separat bereitzustellen. Diese Version enthält keine Streaming- oder Downloadfunktion.
+
+## Filmübersicht ab 0.2.0
+
+Die Plugin-Seite zeigt 24 Filme pro Seite. Eine Karte öffnet die Details. Die Suche findet Titel, Regie, Besetzung und IMDb-IDs unabhängig von Großschreibung und Akzenten. Sortierung nach Titel, Jahr, Lizenzende oder erstem Import. Filter für Genre, Jahresbereich, genaue FSK, Angebot, DRM und Lizenz lassen sich kombinieren. Die Warnfrist und das Lizenzland stehen unter „Import und Einstellungen“. Ein bestehender Katalog aus 0.1.0 bleibt ohne Neuimport nutzbar.
+
+Die Suche läuft lokal. Für sichtbare Cover ruft der Server JPEG-Dateien von d3owf1x34yi7gd.cloudfront.net oder pmd.bilder.netzkino.de ab. Weiterleitungen sind gesperrt. Bei fehlendem Internetzugriff bleibt die Textansicht verfügbar. Die Lizenzanzeige prüft Zeitraum und activeCountries, keine weitergehenden Rechte.
 
 ## Installation über Jellyfin Web
 
@@ -33,6 +39,8 @@ dotnet restore NetzkinoView.slnx
 ```
 
 Das Skript baut das Release, führt die Tests mit synthetischen Daten aus und schreibt das ZIP unter `artifacts/`. Der optionale Schalter `-WithLocalSnapshot` setzt den ursprünglichen, nicht veröffentlichten Datensatz voraus.
+
+Optional prüft `node tests/ui.cjs` die eingebettete Oberfläche mit Playwright und lokalem Chrome bei 360 und 1280 Pixeln Breite. Die Jellyfin-API und die Bilddaten sind dabei simuliert.
 
 ## Neue Version veröffentlichen
 

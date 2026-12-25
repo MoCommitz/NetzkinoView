@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.NetzkinoView;
 public sealed record Snapshot(long Films, long Categories, long Links, long Licensed, long Expiring,
     long UnknownDrm, string? LastImport);
 
-public sealed class Catalog(string directory)
+public sealed partial class Catalog(string directory)
 {
     private readonly SemaphoreSlim _writer = new(1, 1);
     public bool Ready { get; private set; }

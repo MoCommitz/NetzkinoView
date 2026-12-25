@@ -40,7 +40,7 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public override string Name => "NetzkinoView";
     public override Guid Id => new("7c7b33fb-8528-47d8-a9bd-61831275ae27");
-    public override string Description => "Lokalen Netzkino-Katalog importieren und Lizenzzeiträume prüfen.";
+    public override string Description => "Filme entdecken, den lokalen Katalog durchsuchen und Lizenzzeiträume prüfen.";
 
     public IEnumerable<PluginPageInfo> GetPages()
     {
@@ -58,6 +58,13 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton(_ => new Catalog(Plugin.Instance.DataFolderPath));
         services.AddHostedService<DatabaseStartup>();
+        services.AddHttpClient("NetzkinoView.Posters", c => c.Timeout = TimeSpan.FromSeconds(12))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                MaxConnectionsPerServer = 4
+            }).RemoveAllLoggers();
     }
 }
 
