@@ -1,0 +1,78 @@
+using MediaBrowser.Common.Configuration;
+using MediaBrowser.Common.Plugins;
+using MediaBrowser.Controller;
+using MediaBrowser.Controller.Plugins;
+using MediaBrowser.Model.Plugins;
+using MediaBrowser.Model.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.NetzkinoView;
+
+public sealed class PluginConfiguration : BasePluginConfiguration
+{
+    private string _country = "DE";
+    private int _expiryDays = 30;
+
+    public string Country
+    {
+        get => _country;
+        set => _country = value is { Length: 2 } && value.All(char.IsAsciiLetter)
+            ? value.ToUpperInvariant() : "DE";
+    }
+
+    public int ExpiryDays
+    {
+        get => _expiryDays;
+        set => _expiryDays = Math.Clamp(value, 1, 365);
+    }
+}
+
+public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
+{
+    public static Plugin Instance { get; private set; } = null!;
+
+    public Plugin(IApplicationPaths paths, IXmlSerializer serializer) : base(paths, serializer)
+    {
+        Instance = this;
+    }
+
+    public override string Name => "NetzkinoView";
+    public override Guid Id => new("7c7b33fb-8528-47d8-a9bd-61831275ae27");
+    public override string Description => "Lokalen Netzkino-Katalog importieren und Lizenzzeiträume prüfen.";
+
+    public IEnumerable<PluginPageInfo> GetPages()
+    {
+        yield return new PluginPageInfo
+        {
+            Name = Name,
+            EmbeddedResourcePath = "Jellyfin.Plugin.NetzkinoView.config.html"
+        };
+    }
+}
+
+public sealed class ServiceRegistrator : IPluginServiceRegistrator
+{
+    public void RegisterServices(IServiceCollection services, IServerApplicationHost host)
+    {
+        services.AddSingleton(_ => new Catalog(Plugin.Instance.DataFolderPath));
+        services.AddHostedService<DatabaseStartup>();
+    }
+}
+
+public sealed class DatabaseStartup(Catalog catalog, ILogger<DatabaseStartup> logger) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        try { catalog.Initialize(); }
+        catch (Exception ex)
+        {
+            logger.LogError("NetzkinoView: Datenbankstart fehlgeschlagen ({ErrorType}).", ex.GetType().Name);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}

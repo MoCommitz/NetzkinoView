@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="de">
+<head><title>NetzkinoView</title></head>
+<body>
+<div id="netzkinoConfig" data-role="page" class="page type-interior pluginConfigurationPage">
+  <div data-role="content"><div class="content-primary">
+    <h1>NetzkinoView</h1>
+    <form id="nkSettings">
+      <div class="inputContainer">
+        <label for="nkCountry">Ländercode</label>
+        <input is="emby-input" id="nkCountry" required pattern="[a-zA-Z]{2}" maxlength="2" />
+      </div>
+      <div class="inputContainer">
+        <label for="nkDays">Ablaufwarnung in Tagen</label>
+        <input is="emby-input" id="nkDays" type="number" min="1" max="365" required />
+      </div>
+      <button is="emby-button" type="submit" class="raised button-submit block">Speichern</button>
+    </form>
+    <h2>Lokaler Katalog</h2>
+    <p id="nkStats" aria-live="polite"></p>
+    <p>Wähle die Datei netzkino.json aus. Der Import aktualisiert vorhandene IDs und behält fehlende Filme. Maximal 32 MiB.</p>
+    <form id="nkUpload">
+      <input type="file" id="nkFile" accept=".json,application/json" required />
+      <button is="emby-button" type="submit" class="raised block">Katalog importieren</button>
+    </form>
+    <p id="nkMessage" role="status"></p>
+  </div></div>
+  <script>
+  (function () {
+    const page = document.querySelector('#netzkinoConfig');
+    const el = id => page.querySelector('#nk' + id);
+    const guid = '7c7b33fb-8528-47d8-a9bd-61831275ae27';
+    const msg = text => { el('Message').textContent = text; };
+    async function refresh() {
+      const s = await ApiClient.getJSON(ApiClient.getUrl('NetzkinoView/Status'));
+      const last = s.LastImport ? new Date(s.LastImport).toLocaleString() : 'noch keiner';
+      el('Stats').textContent = s.Films + ' Filme · ' + s.Categories + ' Kategorien · ' +
+        s.Licensed + ' im Lizenzzeitraum für das Land · ' + s.Expiring + ' laufen bald aus. Letzter Import: ' + last;
+    }
+    page.addEventListener('pageshow', async () => {
+      try {
+        const c = await ApiClient.getPluginConfiguration(guid);
+        el('Country').value = c.Country;
+        el('Days').value = c.ExpiryDays;
+        await refresh();
+      } catch { msg('Konfiguration oder Datenbank nicht verfügbar. Serverprotokoll prüfen.'); }
+    });
+    el('Settings').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const c = await ApiClient.getPluginConfiguration(guid);
+        c.Country = el('Country').value.toUpperCase();
+        c.ExpiryDays = Number(el('Days').value);
+        await ApiClient.updatePluginConfiguration(guid, c);
+        msg('Einstellungen gespeichert.');
+        await refresh();
+      } catch { msg('Einstellungen oder Status konnten nicht aktualisiert werden.'); }
+    };
+    el('Upload').onsubmit = async e => {
+      e.preventDefault();
+      const f = el('File').files[0];
+      if (!f || f.size > 33554432) return msg('Bitte eine JSON-Datei bis 32 MiB wählen.');
+      const button = el('Upload').querySelector('button');
+      button.disabled = true;
+      msg('Import läuft …');
+      try {
+        await ApiClient.ajax({type:'POST', url:ApiClient.getUrl('NetzkinoView/Import'),
+          contentType:'application/json', data:await f.text()});
+        msg('Import abgeschlossen.');
+        await refresh().catch(() => msg('Import abgeschlossen. Status bitte neu laden.'));
+      } catch (error) {
+        msg(error.status === 409 ? 'Ein Import läuft bereits.' : 'Import fehlgeschlagen. Datei und Serverstatus prüfen.');
+      } finally { button.disabled = false; }
+    };
+  })();
+  </script>
+</div>
+</body></html>
