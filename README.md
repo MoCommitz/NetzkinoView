@@ -2,9 +2,25 @@
 
 Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming ist nicht integriert. Manuelle Downloads sind standardmäßig deaktiviert.
 
-## Downloadverwaltung ab 0.6.1
+## Oberfläche ab 0.7.0
 
-Unter **Import, IMDb und Einstellungen** wählst du die Zielbibliothek, aktivierst **Manuelle Downloads auf eigene Verantwortung aktivieren** und speicherst. Die Option gilt serverweit für alle Administratoren. Prüfe für jeden Film selbst, ob du ihn dauerhaft speichern darfst. Das Plugin prüft anhand des Katalogs auf ausdrücklich deaktiviertes DRM, ein kostenloses Angebot (AVOD), Land und Lizenzzeitraum. Diese Angaben belegen keine dauerhafte Speichererlaubnis. Beim Deaktivieren scheitern wartende Aufträge vor dem Start und laufende Übertragungen beim nächsten Fortschrittsabgleich.
+- **Filmsuche** behält Filter und Seite beim Tabwechsel. Die Kacheln zeigen den aktuellen Auftrag oder den letzten bekannten Eintrag aus dem angezeigten Verlauf. In den Filmdetails fragt „Dateigröße prüfen“ nur die HTTP-Kopfdaten ab. Ohne Größenangabe bleibt die Größe unbekannt.
+- **Downloads** zeigt den freien Speicher im Ziel, laufende und fehlgeschlagene Aufträge sowie die letzten 25 abgeschlossenen oder abgebrochenen Aufträge.
+- **Einstellungen** bündelt Downloadziel, Parallelität (1 bis 4, Standard 1), Limit pro Übertragung in KiB/s (0 für unbegrenzt), Land, IMDb und lokalen Import. Das Limit greift ab dem nächsten Start oder Fortsetzen. Eine kleinere Parallelität lässt laufende Aufträge fertig werden.
+- **Info** zeigt die installierte Version, den Projektlink und bis zu 100 Downloadereignisse. Pro Auftrag bleiben die letzten 40 Ereignisse gespeichert.
+
+### Die sechs Schritte eines Auftrags
+
+1. Freigabe, Ziel und Speicher prüfen.
+2. Film herunterladen und gleichzeitig SHA-256 berechnen. Beim Fortsetzen wird der vorhandene Teil zuerst in den Hash einbezogen.
+3. Container und Medieninformationen prüfen. Jellyfin liefert Auflösung und Videocodec. Während der Prüfung zeigt ein animierter Balken die laufende Arbeit an.
+4. Die gespeicherte Datei erneut lesen und SHA-256 vergleichen. Der Fortschritt basiert auf gelesenen Bytes. Bei einer Abweichung den Auftrag abbrechen und neu starten. Dieser Vergleich prüft die lokale Ablage. Eine unabhängige Prüfsumme des Anbieters liegt nicht vor.
+5. Die geprüfte Datei in den Filmordner verschieben.
+6. Den Ordner bei Jellyfin melden und die Aufnahme in die Bibliothek prüfen.
+
+## Downloadverwaltung
+
+Unter **Einstellungen** wählst du die Zielbibliothek, aktivierst **Manuelle Downloads auf eigene Verantwortung aktivieren** und speicherst. Die Option gilt serverweit für alle Administratoren. Prüfe für jeden Film selbst, ob du ihn dauerhaft speichern darfst. Das Plugin prüft anhand des Katalogs auf ausdrücklich deaktiviertes DRM, ein kostenloses Angebot (AVOD), Land und Lizenzzeitraum. Diese Angaben belegen keine dauerhafte Speichererlaubnis. Beim Deaktivieren scheitern wartende Aufträge vor dem Start und laufende Übertragungen beim nächsten Fortschrittsabgleich.
 
 In den Einstellungen kannst du eine lokale Jellyfin-Filmbibliothek als Ziel auswählen. Das erteilt keine Speicherberechtigung. Der übergeordnete Ordner muss beschreibbar sein und außerhalb der Bibliotheken liegen. Der Arbeitsordner und das Ziel müssen auf demselben Dateisystem liegen. Verwende nur vertrauenswürdige Ordner ohne symbolische Links. Das Plugin verlangt zusätzlich zur verbleibenden Dateigröße mindestens 512 MiB freien Speicher.
 
@@ -33,7 +49,7 @@ Der Filter **Vorhandene ausblenden** blendet nur Treffer mit identischer IMDb-ID
 Die optionale Anreicherung ist standardmäßig aus. Vor der Aktivierung die [IMDb-Datensatzbeschreibung](https://developer.imdb.com/non-commercial-datasets/) und [Nutzungsbedingungen](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX) für persönliche, nichtkommerzielle Nutzung prüfen. Keine IMDb-Daten im Pluginpaket oder Repository weitergeben.
 
 1. Einen Katalog mit IMDb-IDs importieren oder über Netzkino aktualisieren.
-2. Unter **Import, IMDb und Einstellungen** die IMDb-Option aktivieren und speichern.
+2. Unter **Einstellungen** die IMDb-Option aktivieren und speichern.
 3. **IMDb aktualisieren** starten. Der Status zählt unterschiedliche IDs mit Bewertung. Einträge mit derselben ID teilen sich ihre IMDb-Daten. Der Abruf lässt sich abbrechen.
 4. Nach Stimmen oder Bewertung sortieren. Unter **Filter** eine Mindestbewertung und Mindestzahl an Stimmen wählen. Für unbekannte Bewertungen die Mindestwerte entfernen und „Ohne Bewertung“ auswählen.
 

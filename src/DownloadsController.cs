@@ -14,6 +14,29 @@ public sealed class DownloadsController(Catalog catalog, DownloadQueue queue, ID
     [HttpGet("Targets")]
     public IActionResult Targets() => Ok(host.Targets().Select(t => new { t.Key, t.Label }));
 
+    [HttpGet("Info")]
+    public IActionResult Info()
+    {
+        long? free = null;
+        try
+        {
+            var target = host.Targets().FirstOrDefault(t => t.Key == host.Selected);
+            if (target != null) free = DownloadPaths.Available(target.Root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return Ok(new { Version = typeof(Plugin).Assembly.GetName().Version?.ToString(), FreeBytes = free });
+    }
+
+    [HttpGet("Size/{filmId:long}")]
+    public async Task<IActionResult> Size(long filmId, CancellationToken token)
+    {
+        if (!catalog.Ready) return StatusCode(503);
+        if (!host.IsAdmin(Owner)) return Forbid();
+        try { return Ok(new { Bytes = await queue.SizeAsync(filmId, token) }); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
+        { return StatusCode(502); }
+    }
+
     [HttpGet("Eligibility/{filmId:long}")]
     public IActionResult Eligibility(long filmId)
     {
@@ -31,7 +54,7 @@ public sealed class DownloadsController(Catalog catalog, DownloadQueue queue, ID
             var speed = queue.Speed(j.Id);
             return new
             {
-                j.Id, j.Title, j.State, j.Bytes, j.Total, j.Message, j.Created,
+                j.Id, j.FilmId, j.Title, j.Step, j.Hashed, j.Events, j.ChecksumMismatch, j.Quality, j.Digest, j.State, j.Bytes, j.Total, j.Message, j.Created,
                 Speed = speed, Seconds = speed > 0 ? (j.Total - j.Bytes) / speed : null
             };
         }));

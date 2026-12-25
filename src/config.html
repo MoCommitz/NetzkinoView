@@ -29,9 +29,23 @@
       #nkInfo{display:grid;grid-template-columns:30% 1fr;gap:1.5em;align-items:start;line-height:1.55;overflow-wrap:anywhere}
       #nkInfo h2{margin-top:0}
       #nkAdmin{max-width:620px;margin:1em 0}
-      #nkAdmin summary{cursor:pointer;padding:.8em 0}
-      #nkQueue summary{cursor:pointer;padding:.8em 0;font-weight:600}
-      #nkJobs article{padding:.9em 0;border-top:1px solid #8797ab44;overflow-wrap:anywhere}
+      #nkTabs{display:flex;gap:.35em;border-bottom:1px solid #8797ab44;margin:1.2em 0;flex-wrap:wrap}
+      #nkTabs button{background:none;color:inherit;border:0;border-bottom:3px solid transparent;font:inherit;padding:.9em 1em}
+      #nkTabs button[aria-selected=true]{border-color:#28b9db;background:#28b9db15;font-weight:600}
+      #nkTabs button:hover{background:#8797ab22}
+      #nkLog li{padding:.6em 0;border-bottom:1px solid #8797ab33;overflow-wrap:anywhere}
+      #nkJobs .nk-action{margin:.65em .5em 0 0}
+      #nkJobs progress{display:block;margin:.5em 0}
+      #nkJobs .nk-steps{display:flex;flex-wrap:wrap;gap:.45em;padding:0;list-style:none;font-size:.83em}
+      #nkJobs .nk-steps li{background:#8797ab1a;padding:.45em .65em;border-radius:.5em}
+      #nkJobs .nk-steps [aria-current]{background:#087f99;color:white}
+      #nkJobs .nk-steps .nk-finished{border-bottom:2px solid #35bc99}
+      #nkLog{padding-left:1.6em}
+      #nkHistory article{font-size:.92em}
+      #nkGrid .nk-download{color:#32bfda;font-size:.85em;display:block;margin:.4em 0}
+      #nkAdmin input[type=number]{max-width:100%;box-sizing:border-box}
+      @media(max-width:540px){#nkTabs{display:grid;grid-template-columns:1fr 1fr}#nkTabs button{padding:.7em .25em}}
+      :is(#nkJobs,#nkHistory) article{padding:.9em 0;border-top:1px solid #8797ab44;overflow-wrap:anywhere}
       #nkJobs progress{width:100%;accent-color:#28b9db}
       #nkTarget{display:block;width:100%;margin:.5em 0 1em;padding:.6em}
       #netzkinoConfig .nk-score{display:block;color:#ffcc55;font-size:.92em;margin:.4em 0;font-weight:600}
@@ -40,8 +54,15 @@
       #netzkinoConfig [hidden]{display:none!important}
       @media(max-width:600px){#nkInfo{display:block}#nkInfo .nk-art{width:38%;margin:0 auto 1em}#nkGrid{gap:1em .75em}}
     </style>
-    <div class="nk-label">NETZKINOVIEW</div>
-    <h1>Filmkatalog</h1>
+    <h1>NetzkinoView</h1>
+    <div id="nkTabs" role="tablist" aria-label="NetzkinoView">
+      <button role="tab" id="nkTabSearch" aria-controls="nkSearchPanel" aria-selected="true">Filmsuche</button>
+      <button role="tab" id="nkTabQueue" aria-controls="nkQueue" aria-selected="false" tabindex="-1">Downloads</button>
+      <button role="tab" id="nkTabAdmin" aria-controls="nkAdmin" aria-selected="false" tabindex="-1">Einstellungen</button>
+      <button role="tab" id="nkTabAbout" aria-controls="nkAbout" aria-selected="false" tabindex="-1">Info</button>
+    </div>
+    <p id="nkMessage" role="status"></p>
+    <section id="nkSearchPanel" role="tabpanel" aria-labelledby="nkTabSearch">
     <div id="nkStats" class="nk-muted" aria-live="polite"></div>
     <div class="nk-bar">
       <button class="nk-action" type="button" id="nkSync">Jetzt aktualisieren</button>
@@ -51,52 +72,6 @@
     </div>
     <div class="nk-muted" id="nkSyncDetails"></div>
     <p class="nk-muted" id="nkLibrary" role="status"></p>
-    <details id="nkQueue">
-      <summary>Downloads</summary>
-      <p class="nk-muted">Einzelne Downloads startest du in den Filmdetails. Ziel und Freigabe findest du unter „Import, IMDb und Einstellungen“.</p>
-      <div id="nkJobs"></div>
-    </details>
-    <details id="nkAdmin">
-      <summary>Import, IMDb und Einstellungen</summary>
-      <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
-        Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
-    <form id="nkSettings">
-      <label for="nkTarget">Zielbibliothek für freigegebene Downloads</label>
-      <select id="nkTarget" disabled><option value="">Kein Ziel gewählt</option></select>
-      <label><input id="nkConfirmDownloadRights" type="checkbox" aria-describedby="nkRightsHint"> Manuelle Downloads auf eigene Verantwortung aktivieren</label>
-      <p id="nkRightsHint" class="nk-muted">Diese Einstellung gilt für alle Administratoren. Ich prüfe vor jedem Download, ob ich den Film dauerhaft speichern darf.
-        Das Plugin prüft anhand des Katalogs, ob der Film DRM-frei, kostenlos und im eingestellten Land aktuell lizenziert ist. Das allein bestätigt keine Speichererlaubnis.</p>
-      <div class="inputContainer">
-        <label for="nkCountry">Ländercode</label>
-        <input is="emby-input" id="nkCountry" required pattern="[a-zA-Z]{2}" maxlength="2" />
-      </div>
-      <div class="inputContainer">
-        <label for="nkDays">Ablaufwarnung in Tagen</label>
-        <input is="emby-input" id="nkDays" type="number" min="1" max="365" required />
-      </div>
-      <label><input id="nkEnableImdb" type="checkbox"> IMDb-Daten für meine persönliche, nichtkommerzielle Nutzung aktivieren</label>
-      <p class="nk-muted">Nach dem Speichern kann Jellyfin täglich um 05:00 Uhr zwei große
-        <a href="https://developer.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener noreferrer">IMDb-Datensätze</a>
-        abrufen. Pro Lauf fallen mehrere hundert MB an. Bitte die Nutzungsbedingungen beachten.</p>
-      <button is="emby-button" type="submit" class="raised button-submit block">Speichern</button>
-    </form>
-    <h2>Lokaler Katalog</h2>
-
-    <p>Wähle die Datei netzkino.json aus. Der Import aktualisiert vorhandene IDs und behält fehlende Filme. Maximal 32 MiB.</p>
-    <form id="nkUpload">
-      <input type="file" id="nkFile" accept=".json,application/json" required />
-      <button is="emby-button" type="submit" class="raised block">Katalog importieren</button>
-    </form>
-    </details>
-    <div id="nkImdbPanel" hidden>
-      <div class="nk-bar">
-        <button id="nkImdbStart" type="button" class="nk-action">IMDb aktualisieren</button>
-        <button id="nkImdbCancel" type="button" class="nk-action" hidden>IMDb-Abruf abbrechen</button>
-        <span id="nkImdbStatus" role="status"></span>
-      </div>
-      <small>Information courtesy of IMDb (https://www.imdb.com). Used with permission.</small>
-    </div>
-    <p id="nkMessage" role="status"></p>
     <form id="nkDirect" class="nk-bar">
       <input id="nkLink" style="flex:1 1 270px" type="url" required maxlength="1024"
         placeholder="https://www.netzkino.de/details/ice-storm" aria-label="Netzkino-Filmlink">
@@ -137,6 +112,71 @@
       <button class="nk-action" id="nkNext" disabled aria-label="Nächste Seite">→</button>
     </div>
     <div id="nkGrid"></div>
+    </section>
+    <section id="nkQueue" role="tabpanel" aria-labelledby="nkTabQueue" hidden>
+      <div id="nkSpace" class="nk-muted"></div>
+      <h2>Aufträge</h2>
+      <div id="nkJobs"></div>
+      <h2>Verlauf</h2>
+      <div id="nkHistory"></div>
+    </section>
+    <section id="nkAbout" role="tabpanel" aria-labelledby="nkTabAbout" hidden>
+      <h2 id="nkVersion">NetzkinoView</h2>
+      <p>Filmübersicht für Jellyfin mit Netzkino-Katalog, optionalen IMDb-Daten und manuell gestarteten Downloads.</p>
+      <a href="https://github.com/MoCommitz/NetzkinoView" target="_blank" rel="noopener noreferrer">Projekt und Dokumentation ↗</a>
+      <h2>Downloadprotokoll</h2>
+      <p class="nk-muted">Letzte 100 Ereignisse aus offenen Aufträgen und den letzten 25 abgeschlossenen oder abgebrochenen Downloads.</p>
+      <ol id="nkLog"></ol>
+    </section>
+    <section id="nkAdmin" role="tabpanel" aria-labelledby="nkTabAdmin" hidden>
+      <h2>Downloads</h2>
+    <form id="nkSettings">
+      <label for="nkTarget">Zielbibliothek für freigegebene Downloads</label>
+      <select id="nkTarget" disabled><option value="">Kein Ziel gewählt</option></select>
+      <label><input id="nkConfirmDownloadRights" type="checkbox" aria-describedby="nkRightsHint"> Manuelle Downloads auf eigene Verantwortung aktivieren</label>
+      <p id="nkRightsHint" class="nk-muted">Diese Einstellung gilt für alle Administratoren. Ich prüfe vor jedem Download, ob ich den Film dauerhaft speichern darf.
+        Das Plugin prüft anhand des Katalogs, ob der Film DRM-frei, kostenlos und im eingestellten Land aktuell lizenziert ist. Das allein bestätigt keine Speichererlaubnis.</p>
+      <div class="nk-controls nk-fields">
+        <label>Parallele Downloads<input id="nkParallel" type="number" min="1" max="4" required></label>
+        <label>KiB/s je Download<input id="nkLimit" type="number" min="0" max="1000000" required></label>
+      </div>
+      <p class="nk-muted">0 KiB/s bedeutet unbegrenzt. Das Limit gilt ab dem nächsten Start oder Fortsetzen.</p>
+      <h2>Katalog und IMDb</h2>
+      <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
+        Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
+      <div class="inputContainer">
+        <label for="nkCountry">Ländercode</label>
+        <input is="emby-input" id="nkCountry" required pattern="[a-zA-Z]{2}" maxlength="2" />
+      </div>
+      <div class="inputContainer">
+        <label for="nkDays">Ablaufwarnung in Tagen</label>
+        <input is="emby-input" id="nkDays" type="number" min="1" max="365" required />
+      </div>
+      <label><input id="nkEnableImdb" type="checkbox"> IMDb-Daten für meine persönliche, nichtkommerzielle Nutzung aktivieren</label>
+      <p class="nk-muted">Nach dem Speichern kann Jellyfin täglich um 05:00 Uhr zwei große
+        <a href="https://developer.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener noreferrer">IMDb-Datensätze</a>
+        abrufen. Pro Lauf fallen mehrere hundert MB an. Bitte die Nutzungsbedingungen beachten.</p>
+      <button is="emby-button" type="submit" class="raised button-submit block">Speichern</button>
+    </form>
+    <h2>Lokaler Katalog</h2>
+
+    <p>Wähle die Datei netzkino.json aus. Der Import aktualisiert vorhandene IDs und behält fehlende Filme. Maximal 32 MiB.</p>
+    <form id="nkUpload">
+      <input type="file" id="nkFile" accept=".json,application/json" required />
+      <button is="emby-button" type="submit" class="raised block">Katalog importieren</button>
+    </form>
+
+    <div id="nkImdbPanel" hidden>
+      <div class="nk-bar">
+        <button id="nkImdbStart" type="button" class="nk-action">IMDb aktualisieren</button>
+        <button id="nkImdbCancel" type="button" class="nk-action" hidden>IMDb-Abruf abbrechen</button>
+        <span id="nkImdbStatus" role="status"></span>
+      </div>
+      <small>Information courtesy of IMDb (https://www.imdb.com). Used with permission.</small>
+    </div>
+
+    </section>
+
     <dialog id="nkDetail" aria-labelledby="nkHeading">
       <form method="dialog" style="text-align:right"><button class="nk-action">Schließen ×</button></form>
       <div id="nkInfo"></div>
@@ -203,17 +243,40 @@
     const jobPost = path => ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Downloads/' + path)});
     function renderJob(job) {
       const box = node('article');
-      box.append(node('strong',job.Title + ' · ' + jobLabels[job.State]));
+      box.append(node('strong',job.Title + ' · ' + (job.State === 'Running' && job.Step !== 2 ? 'In Arbeit' : jobLabels[job.State])));
+      if (job.Created) box.append(node('div',new Date(job.Created).toLocaleString('de-DE'),'nk-muted'));
+      const running = ['Running','Indexing','Finalizing'].includes(job.State);
+      const steps = ['', 'Vorbereitung','Download und SHA-256','Medienprüfung','SHA-256 prüfen','Datei ablegen','Bibliothek aktualisieren'];
+      const checking = job.Step === 4 || (job.Step === 2 && job.Hashed < job.Bytes);
+      const indefinite = running && [1,3,5,6].includes(job.Step);
+      const total = checking && job.Step === 2 ? job.Bytes : job.Total;
+      const done = checking ? job.Hashed : job.Bytes;
+      const label = checking && job.Step === 2 ? 'SHA-256 der Teildatei' : steps[job.Step];
+      if (job.Step) box.append(node('div',job.Step + '/6 · ' + label +
+        (!indefinite && total && [2,4].includes(job.Step) ? ' · ' + Math.floor(100 * done / total) + ' %' : '')));
+      if (running) {
+        const flow = node('ol',null,'nk-steps');
+        steps.slice(1).forEach((text,i) => {
+          const item = node('li',(i+1) + ' · ' + text);
+          if (job.Step === i+1) item.setAttribute('aria-current','step');
+          else if (job.Step > i+1 && job.Events?.some(e => e.Step === i+1)) item.className = 'nk-finished';
+          flow.append(item);
+        });
+        box.append(flow);
+      }
+      if (job.Quality) box.append(node('small', job.Quality));
+      if (job.Digest) box.append(node('div','SHA-256 des Downloads · ' + job.Digest,'nk-muted'));
       const bar = node('progress');
-      bar.setAttribute('aria-label','Übertragene Daten');
-      if (job.Total) { bar.max = job.Total; bar.value = job.Bytes; }
-      if (job.Total || job.State === 'Running') box.append(bar);
+      bar.setAttribute('aria-label', label || 'Übertragene Daten');
+      if (!indefinite && total) { bar.max = total; bar.value = done; }
+      if (running) box.append(bar);
       box.append(node('div',[mib(job.Bytes),job.Total ? 'von ' + mib(job.Total) : '',
         job.Speed ? mib(job.Speed) + '/s' : '', job.Seconds != null ? 'noch ca. ' + Math.ceil(job.Seconds/60) + ' min' : '',
         job.Message].filter(Boolean).join(' · '),'nk-muted'));
       function action(name, label) {
         const button = node('button',label,'nk-action');
         button.type = 'button';
+        button.dataset.operation = job.Id + name;
         button.onclick = async () => {
           button.disabled = true;
           try { await jobPost(job.Id + '/' + name); msg(''); }
@@ -223,7 +286,7 @@
         box.append(button);
       }
       if (['Queued','Running'].includes(job.State)) action('pause','Pausieren');
-      if (['Paused','Failed'].includes(job.State)) action('resume','Fortsetzen');
+      if (!job.ChecksumMismatch && ['Paused','Failed'].includes(job.State)) action('resume','Fortsetzen');
       if (['Queued','Running','Paused','Failed'].includes(job.State)) action('cancel','Abbrechen');
       if (job.State === 'IndexPending') action('index','Indexierung wiederholen');
       if (job.State === 'Review') action('cancel','Prüfung abschließen');
@@ -232,16 +295,74 @@
     async function jobs() {
       clearTimeout(downloadTimer);
       const version = ++listRequest;
-      if (!visible || !el('Queue').open) return;
+      if (!visible || activePanel === 'Admin') return;
       try {
         const rows = await api('Downloads');
         if (version !== listRequest) return;
-        if (rows.length) el('Jobs').replaceChildren(...rows.map(renderJob));
-        else el('Jobs').textContent = 'Keine Aufträge.';
-      } catch { if (version === listRequest) el('Jobs').textContent = 'Status nicht verfügbar.'; }
-      if (version === listRequest && visible && el('Queue').open) downloadTimer = setTimeout(jobs, 2500);
+        byFilm.clear();
+        for (const row of rows) if (!byFilm.has(row.FilmId)) byFilm.set(row.FilmId,row);
+        grid.querySelectorAll('[data-film]').forEach(badge);
+        if (activePanel === 'Queue') {
+          const past = j => ['Done','Cancelled'].includes(j.State);
+          const live = rows.filter(j => !past(j));
+          const history = rows.filter(past);
+          const focused = document.activeElement?.dataset.operation;
+          el('Jobs').replaceChildren(...live.map(renderJob));
+          el('History').replaceChildren(...history.map(renderJob));
+          if (!live.length) el('Jobs').textContent = 'Keine offenen Aufträge. Starte einen Download in den Filmdetails.';
+          if (!history.length) el('History').textContent = 'Noch keine abgeschlossenen Aufträge.';
+          if (focused) [...el('Jobs').querySelectorAll('button')].find(b => b.dataset.operation === focused)?.focus({preventScroll:true});
+        }
+        if (activePanel === 'About') {
+          const events = rows.flatMap(j => (j.Events || []).map(e => ({...e,Title:j.Title})));
+          events.sort((a,b) => new Date(b.Time) - new Date(a.Time));
+          el('Log').replaceChildren(...events.slice(0,100).map(e => node('li',
+            new Date(e.Time).toLocaleString('de-DE') + ' · ' + e.Title + ' · ' + (e.Step ? e.Step + '/6 · ' : '') + e.Text)));
+          if (!events.length) el('Log').append(node('li','Noch keine Einträge.'));
+        }
+        if (activePanel !== 'SearchPanel') {
+          const info = await api('Downloads/Info');
+          if (version !== listRequest) return;
+          el('Version').textContent = 'NetzkinoView ' + info.Version;
+          el('Space').textContent = info.FreeBytes == null ? 'Kein Speicherwert verfügbar. Ziel in Einstellungen prüfen.' :
+            (info.FreeBytes / 1073741824).toLocaleString('de-DE',{maximumFractionDigits:1}) + ' GiB frei im Ziel · 512 MiB Reserve';
+        }
+      } catch { if (version === listRequest && activePanel !== 'SearchPanel') msg('Downloadstatus nicht verfügbar.'); }
+      if (version === listRequest && visible) downloadTimer = setTimeout(jobs, activePanel === 'SearchPanel' ? 10000 : 1500);
     }
-    el('Queue').ontoggle = jobs;
+    let activePanel = 'SearchPanel';
+    const tabs = [...el('Tabs').querySelectorAll('[role=tab]')];
+    const byFilm = new Map();
+    function badge(b) {
+      const row = byFilm.get(Number(b.dataset.film));
+      let label = b.querySelector('.nk-download');
+      if (!row) { label?.remove(); return; }
+      if (!label) { label = node('span','','nk-download'); b.append(label); }
+      label.textContent = row.State === 'Running' && row.Step ?
+        row.Step + '/6 · ' + ['','Vorbereitung','Download','Medienprüfung','Prüfsumme','Ablage','Indexierung'][row.Step] : jobLabels[row.State];
+    }
+    function selectPanel(id) {
+      activePanel = id;
+      for (const tab of tabs) {
+        const panel = el(tab.getAttribute('aria-controls').slice(2));
+        panel.hidden = panel !== el(id);
+        tab.tabIndex = panel.hidden ? -1 : 0;
+        tab.setAttribute('aria-selected', String(!panel.hidden));
+      }
+      msg('');
+      jobs();
+    }
+    tabs.forEach((tab,i) => {
+      tab.onclick = () => selectPanel(tab.getAttribute('aria-controls').slice(2));
+      tab.onkeydown = e => {
+        const index = {ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:tabs.length-1}[e.key];
+        if (index == null) return;
+        e.preventDefault();
+        const next = tabs[(index+tabs.length)%tabs.length];
+        next.focus();
+        next.click();
+      };
+    });
     async function eligibility(f, info) {
       const status = node('p','Speicherfreigabe wird geprüft …','nk-muted');
       info.append(status);
@@ -255,12 +376,20 @@
           try {
             await jobPost('Film/' + f.Id);
             el('Detail').close();
-            el('Queue').open = true;
-            jobs();
-            el('Queue').scrollIntoView();
+            selectPanel('Queue');
+            el('TabQueue').focus();
           } catch { status.textContent = 'Auftrag abgelehnt. Ziel, Freigabe und vorhandene Aufträge prüfen.'; }
         };
-        status.replaceChildren(node('span','Lade den Film nur herunter, wenn du ihn dauerhaft speichern darfst. '), start);
+        const size = node('button','Dateigröße prüfen','nk-action');
+        size.type = 'button';
+        size.onclick = async () => {
+          size.disabled = true;
+          try {
+            const result = await api('Downloads/Size/' + f.Id);
+            size.textContent = result.Bytes ? mib(result.Bytes) : 'Größe unbekannt';
+          } catch { size.textContent = 'Größe nicht verfügbar'; }
+        };
+        status.replaceChildren(node('span','Lade den Film nur herunter, wenn du ihn dauerhaft speichern darfst. '), size, start);
       } catch { status.textContent = 'Speicherfreigabe nicht prüfbar.'; }
     }
     function show(f) {
@@ -294,6 +423,8 @@
       b.append(poster(f,false),node('strong',f.Title),
         node('span',[f.Year || 'o. J.',f.Genres[0],f.Fsk == null ? null : 'FSK ' + f.Fsk].filter(Boolean).join(' · '),'nk-muted'));
       if (imdbEnabled) b.append(node('span',score(f),f.Rating == null ? 'nk-muted' : 'nk-score'));
+      b.dataset.film = f.Id;
+      badge(b);
       b.onclick = () => show(f);
       return b;
     }
@@ -506,7 +637,7 @@
         if (status.Running) el('Library').textContent = 'Bibliotheksabgleich läuft …';
         else libraryReport(status.Data);
       }).catch(() => { el('Library').textContent = 'Bibliotheksstatus nicht verfügbar.'; });
-      el('Admin').open = !s.Films;
+      if (!s.Films && activePanel === 'SearchPanel') selectPanel('Admin');
       imdbStatus();
       await browse();
       const last = s.LastImport ? new Date(s.LastImport).toLocaleString() : 'noch keiner';
@@ -519,6 +650,8 @@
       syncStatus();
       try {
         const c = await ApiClient.getPluginConfiguration(guid);
+        el('Parallel').value = c.ParallelDownloads || 1;
+        el('Limit').value = c.LimitKiB || 0;
         el('Country').value = c.Country;
         el('Days').value = c.ExpiryDays;
         const target = el('Target');
@@ -540,6 +673,8 @@
       try {
         const c = await ApiClient.getPluginConfiguration(guid);
         c.Country = el('Country').value.toUpperCase();
+        c.ParallelDownloads = Number(el('Parallel').value);
+        c.LimitKiB = Number(el('Limit').value);
         c.ExpiryDays = Number(el('Days').value);
         if (!el('Target').disabled) c.DownloadTarget = el('Target').value;
         c.EnableImdb = el('EnableImdb').checked;

@@ -26,17 +26,21 @@ public sealed class NetzkinoGrants(Func<bool> confirmed) : IDownloadGrants
 public sealed record DownloadTarget(string Key, string Label, string Root);
 public interface IDownloadHost
 {
+    int ParallelDownloads => 1;
+    int LimitKiB => 0;
     string Country { get; }
     string Selected { get; }
     bool IsAdmin(Guid user);
     IReadOnlyList<DownloadTarget> Targets();
-    Task ValidateAsync(string path, CancellationToken token);
+    Task<string> ValidateAsync(string path, CancellationToken token);
     Task<bool> IndexAsync(string path, CancellationToken token);
 }
 
 public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonitor monitor,
     IUserManager users, IMediaEncoder encoder) : IDownloadHost
 {
+    public int ParallelDownloads => Plugin.Instance.Configuration.ParallelDownloads;
+    public int LimitKiB => Plugin.Instance.Configuration.LimitKiB;
     public string Country => Plugin.Instance.Configuration.Country;
     public string Selected => Plugin.Instance.Configuration.DownloadTarget;
 
@@ -65,7 +69,7 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
         return result;
     }
 
-    public async Task ValidateAsync(string path, CancellationToken token)
+    public async Task<string> ValidateAsync(string path, CancellationToken token)
     {
         var info = await encoder.GetMediaInfo(new MediaInfoRequest
         {
@@ -77,6 +81,8 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
             !info.MediaStreams.Any(s => s.Type == MediaStreamType.Audio) ||
             info.MediaStreams.Any(s => s.CodecTag is "encv" or "enca"))
             throw new InvalidDataException("Medienprüfung fehlgeschlagen.");
+        var video = info.MediaStreams.First(s => s.Type == MediaStreamType.Video && s.Width > 0 && s.Height > 0);
+        return $"{video.Width} × {video.Height} · {video.Codec}";
     }
 
     public async Task<bool> IndexAsync(string path, CancellationToken token)
@@ -130,11 +136,16 @@ public sealed record DownloadPaths(string Root, string Stage, string Folder, str
                 throw new IOException("Verknüpfungen sind nicht zulässig.");
     }
 
-    public static void CheckSpace(string path, long required)
+    public static long Available(string path)
     {
         var volume = DriveInfo.GetDrives().Where(d => Inside(d.Name, path))
             .OrderByDescending(d => d.Name.Length).FirstOrDefault() ?? throw new IOException();
-        if (required < 0 || volume.AvailableFreeSpace - 512L * 1024 * 1024 < required)
+        return volume.AvailableFreeSpace;
+    }
+
+    public static void CheckSpace(string path, long required)
+    {
+        if (required < 0 || Available(path) - 512L * 1024 * 1024 < required)
             throw new IOException("Zu wenig Speicherplatz.");
     }
 

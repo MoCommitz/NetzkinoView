@@ -3,9 +3,18 @@ using Microsoft.Data.Sqlite;
 
 namespace Jellyfin.Plugin.NetzkinoView;
 
+public sealed record JobEvent(DateTimeOffset Time, int Step, string Text);
+
 public sealed record DownloadJob(Guid Id, long FilmId, Guid Owner, string Target, string Title,
     string Identity, string Created, string State = "Queued", long Bytes = 0, long? Total = null,
-    string? Tag = null, string? Message = null, string? Digest = null, string? Destination = null);
+    string? Tag = null, string? Message = null, string? Digest = null, string? Destination = null,
+    int Step = 0, long Hashed = 0, string? Quality = null, JobEvent[]? Events = null, bool ChecksumMismatch = false)
+{
+    public DownloadJob Record(string text) => this with
+    {
+        Events = (Events ?? []).TakeLast(39).Append(new JobEvent(DateTimeOffset.UtcNow, Step, text)).ToArray()
+    };
+}
 
 public sealed partial class Catalog
 {

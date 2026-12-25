@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -48,15 +49,18 @@ public sealed class DownloadTests : IDisposable
     {
         public string Country => "DE";
         public string Selected => "test";
+        public int ParallelDownloads { get; set; } = 1;
+        public Func<string,CancellationToken,Task<string>>? Probe;
         public bool Enabled = true;
         public bool Indexed = true;
         public int Scans;
         public bool IsAdmin(Guid user) => Enabled && user == admin;
         public IReadOnlyList<DownloadTarget> Targets() => [new("test","Movies",root)];
-        public Task ValidateAsync(string path, CancellationToken token)
+        public Task<string> ValidateAsync(string path, CancellationToken token)
         {
             Assert.EndsWith(".part", path);
-            return Task.CompletedTask;
+            if (Probe != null) return Probe(path,token);
+            return Task.FromResult("640 × 360 · h264");
         }
         public Task<bool> IndexAsync(string path, CancellationToken token)
         {
@@ -73,7 +77,7 @@ public sealed class DownloadTests : IDisposable
         public HttpClient CreateClient(string name) => new(this, false);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Calls++;
+            Interlocked.Increment(ref Calls);
             return Task.FromResult(Respond(request));
         }
     }
@@ -213,7 +217,11 @@ public sealed class DownloadTests : IDisposable
         };
         using var client = _http.CreateClient("test");
         Task Transfer() => MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,(_,_)=>{},default);
-        if (valid) await Transfer();
+        if (valid)
+        {
+            var digest = await MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,(_,_)=>{},default);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData("12345678"u8)),digest);
+        }
         else await Assert.ThrowsAsync<InvalidDataException>(Transfer);
         Assert.Equal(valid ? "12345678" : "1234", await File.ReadAllTextAsync(paths.Part));
     }
@@ -230,6 +238,9 @@ public sealed class DownloadTests : IDisposable
         var id = queue.Enqueue(7,_admin);
         await queue.StartAsync(default);
         var pending = await Wait("IndexPending");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), pending.Digest);
+        Assert.Equal(new[] {1,2,3,4,5,6},pending.Events!.Select(e => e.Step).Where(x => x > 0).Distinct());
+        Assert.Contains("640",pending.Quality);
         Assert.Equal(data,await File.ReadAllBytesAsync(pending.Destination!));
         Assert.EndsWith("Testfilm (2000).mp4",pending.Destination);
         Assert.Contains("[imdbid-tt00123]",pending.Destination);
@@ -240,6 +251,82 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(1,_http.Calls);
         Assert.Equal(2,_host.Scans);
         Assert.Empty(Directory.GetFiles(_root,"*.part",SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task SizeUsesOnlyHeadAndRequiresGrant()
+    {
+        await Import();
+        var allowed = false;
+        using var queue = Queue(new NetzkinoGrants(() => allowed));
+        _http.Respond = req =>
+        {
+            Assert.Equal(HttpMethod.Head, req.Method);
+            return Reply(new byte[50]);
+        };
+        Assert.Null(await queue.SizeAsync(7, default));
+        allowed = true;
+        Assert.Equal(50L, await queue.SizeAsync(7, default));
+        Assert.Equal(1, _http.Calls);
+        Assert.Empty(_db.Jobs());
+    }
+
+    [Fact]
+    public async Task ChangedFileIsBlockedAtChecksum()
+    {
+        await Import();
+        using var queue = Queue();
+        _http.Respond = _ => Reply("\0\0\0\u0018ftypisomTEST"u8.ToArray());
+        _host.Probe = async (path, token) =>
+        {
+            await File.WriteAllBytesAsync(path, "\0\0\0\u0018ftypisomEDIT"u8.ToArray(),token);
+            return "Test";
+        };
+        var id = queue.Enqueue(7,_admin);
+        await queue.StartAsync(default);
+        var failed = await Wait("Failed");
+        Assert.Equal(4,failed.Step);
+        Assert.Equal(failed.Total,failed.Hashed);
+        Assert.Contains("SHA-256",failed.Message);
+        Assert.Throws<InvalidOperationException>(() => queue.Control(id,"resume",_admin));
+        Assert.False(File.Exists(failed.Destination));
+        Assert.Equal(0,_host.Scans);
+        queue.Control(id,"cancel",_admin);
+        await queue.StopAsync(default);
+    }
+
+    [Fact]
+    public async Task ParallelJobsHaveIndependentCancellationAndMediaStatus()
+    {
+        await Import();
+        await _db.ImportAsync(new MemoryStream(Encoding.UTF8.GetBytes(Input.Replace(":7,",":8,").Replace("Testfilm","Andere"))),default);
+        _host.ParallelDownloads = 2;
+        using var queue = Queue(new NetzkinoGrants(() => true));
+        _http.Respond = _ => Reply("\0\0\0\u0018ftypisomTEST"u8.ToArray());
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var count = 0;
+        _host.Probe = async (_,token) =>
+        {
+            if (Interlocked.Increment(ref count) == 2) entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return "Test";
+        };
+        var id = queue.Enqueue(7,_admin);
+        var other = queue.Enqueue(8,_admin);
+        await queue.StartAsync(default);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.All(_db.Jobs(), j => Assert.Equal(3,j.Step));
+            queue.Control(id,"cancel",_admin);
+            release.TrySetResult();
+            for (var i = 0; i < 200 && _db.Jobs(true).Count < 2; i++) await Task.Delay(25);
+            Assert.Equal("Cancelled",_db.Jobs(true).Single(j => j.Id == id).State);
+            Assert.Equal("Done",_db.Jobs(true).Single(j => j.Id == other).State);
+            Assert.Equal(1,_host.Scans);
+        }
+        finally { await queue.StopAsync(default); }
     }
 
     [Fact]

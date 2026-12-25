@@ -11,11 +11,29 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
 {
     private readonly object _gate = new();
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(1);
-    private CancellationTokenSource? _active;
-    private Guid _current;
-    private string? _requested;
-    private long _speed;
-    public long Speed(Guid id) { lock (_gate) return id == _current ? Interlocked.Read(ref _speed) : 0; }
+    private sealed class Transfer(CancellationTokenSource cancellation)
+    {
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+        public string? Requested;
+        public long Speed;
+    }
+    private readonly Dictionary<Guid, Transfer> _active = new();
+    public long Speed(Guid id)
+    {
+        lock (_gate) return _active.TryGetValue(id, out var transfer) ? Interlocked.Read(ref transfer.Speed) : 0;
+    }
+
+    public async Task<long?> SizeAsync(long id, CancellationToken token)
+    {
+        var film = catalog.DownloadFilm(id);
+        if (film == null || DownloadPolicy.Blocked(film, host.Country, DateTimeOffset.UtcNow, grants) != null)
+            return null;
+        using var client = clients.CreateClient("NetzkinoView.Transfer");
+        using var request = new HttpRequestMessage(HttpMethod.Head, DownloadPolicy.Source(film.Streaming!));
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        return response.StatusCode == System.Net.HttpStatusCode.OK && response.Content.Headers.ContentLength > 0
+            ? response.Content.Headers.ContentLength : null;
+    }
 
     private static string Identity(Film film) => Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
@@ -56,7 +74,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         Resolve(job);
         lock (_gate)
         {
-            catalog.SaveJob(job, true);
+            catalog.SaveJob(job.Record("Eingereiht"), true);
             _wake.Writer.TryWrite(true);
         }
         return job.Id;
@@ -68,15 +86,15 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         lock (_gate)
         {
             var job = catalog.Jobs().SingleOrDefault(j => j.Id == id) ?? throw new InvalidOperationException();
-            if (job.State == "Running" && id == _current && action is "pause" or "cancel")
+            if (job.State == "Running" && _active.TryGetValue(id, out var transfer) && action is "pause" or "cancel")
             {
-                _requested = action == "pause" ? "Paused" : "Cancelled";
-                _active?.Cancel();
+                transfer.Requested = action == "pause" ? "Paused" : "Cancelled";
+                transfer.Cancellation.Cancel();
                 return;
             }
             if (job.State == "IndexPending" && action == "index")
                 job = job with { State = "Indexing", Owner = owner };
-            else if (job.State is "Paused" or "Failed" && action == "resume")
+            else if (job.State is "Paused" or "Failed" && !job.ChecksumMismatch && action == "resume")
             {
                 job = job with { Owner = owner, State = "Queued" };
                 Resolve(job);
@@ -88,7 +106,11 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
             }
             else if (job.State == "Queued" && action == "pause") job = job with { State = "Paused" };
             else throw new InvalidOperationException();
-            catalog.SaveJob(job with { Message = null });
+            catalog.SaveJob((job with { Message = null }).Record(action switch
+            {
+                "resume" => "Fortsetzung angefordert", "index" => "Erneuter Scan angefordert",
+                "pause" => "Pausiert", _ => "Abgebrochen"
+            }));
             _wake.Writer.TryWrite(true);
         }
     }
@@ -128,64 +150,87 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         lock (_gate)
         {
             foreach (var job in catalog.Jobs().Where(j => j.State == "Running"))
-                catalog.SaveJob(job with { State = "Paused", Message = "Serverneustart" });
+                catalog.SaveJob((job with { State = "Paused", Message = "Serverneustart" }).Record("Nach Serverneustart pausiert"));
         }
-        while (!stoppingToken.IsCancellationRequested)
+        var tasks = new List<Task>();
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                DownloadJob? job;
-                lock (_gate)
+                try { Schedule(); }
+                catch (Exception ex)
                 {
-                    job = catalog.Jobs().FirstOrDefault(j => j.State is "Queued" or "Indexing" or "Finalizing");
-                    if (job != null)
-                    {
-                        if (job.State == "Queued") catalog.SaveJob(job = job with { State = "Running" });
-                        _current = job.Id;
-                        _requested = null;
-                        _active = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    }
+                    logger.LogError("NetzkinoView: Warteschlange {ErrorType}", ex.GetType().Name);
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                    continue;
                 }
-                if (job == null) await _wake.Reader.ReadAsync(stoppingToken);
-                else await ExecuteJob(job, _active!.Token);
+                using var wake = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                if (tasks.Count > 0) wake.CancelAfter(TimeSpan.FromSeconds(3));
+                try { await _wake.Reader.ReadAsync(wake.Token); }
+                catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex)
+        }
+        finally { await Task.WhenAll(tasks); }
+
+        void Schedule()
+        {
+            tasks.RemoveAll(t => t.IsCompletedSuccessfully);
+            lock (_gate)
             {
-                logger.LogError("NetzkinoView: Warteschlange {ErrorType}", ex.GetType().Name);
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
-            }
-            finally
-            {
-                lock (_gate)
+                var slots = Math.Clamp(host.ParallelDownloads, 1, 4) - _active.Count;
+                foreach (var item in catalog.Jobs().Where(j => !_active.ContainsKey(j.Id) &&
+                    j.State is "Queued" or "Indexing" or "Finalizing").Take(slots))
                 {
-                    _active?.Dispose();
-                    _active = null;
-                    _current = Guid.Empty;
-                    _speed = 0;
+                    var job = item;
+                    if (job.State == "Queued") catalog.SaveJob(job = job with { State = "Running", Message = null });
+                    var transfer = new Transfer(CancellationTokenSource.CreateLinkedTokenSource(stoppingToken));
+                    _active.Add(job.Id, transfer);
+                    tasks.Add(Task.Run(async () =>
+                    {
+                        try { await ExecuteJob(job, transfer); }
+                        catch (Exception ex) { logger.LogError("Auftrag {Id}: {ErrorType}", job.Id, ex.GetType().Name); }
+                        finally
+                        {
+                            lock (_gate)
+                            {
+                                _active.Remove(job.Id);
+                                transfer.Cancellation.Dispose();
+                                _wake.Writer.TryWrite(true);
+                            }
+                        }
+                    }));
                 }
             }
         }
     }
 
-    private static async Task<string> Digest(string path, CancellationToken token)
+    private async Task ExecuteJob(DownloadJob job, Transfer transfer)
     {
-        await using var file = File.OpenRead(path);
-        return Convert.ToHexString(await SHA256.HashDataAsync(file, token));
-    }
-
-    private async Task ExecuteJob(DownloadJob job, CancellationToken token)
-    {
+        var token = transfer.Cancellation.Token;
         void Save(DownloadJob next, long speed = 0)
         {
             catalog.SaveJob(next);
             job = next;
-            Interlocked.Exchange(ref _speed, speed);
+            Interlocked.Exchange(ref transfer.Speed, speed);
+        }
+        void Step(int number, string text)
+        {
+            Save((job with { Step = number, Hashed = 0 }).Record(text));
+            logger.LogInformation("NetzkinoView {Id} {Step}/6: {Text}", job.Id, number, text);
+        }
+        async Task<string> Verify(string path)
+        {
+            Step(4, "SHA-256 der Datei prüfen");
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using var file = File.OpenRead(path);
+            await MediaTransfer.AppendFileAsync(file, hash, n => Save(job with { Hashed = n }), token);
+            return Convert.ToHexString(hash.GetHashAndReset());
         }
         try
         {
             if (job.State == "Running")
             {
+                Step(1, "Freigabe, Ziel und Speicher prüfen");
                 var (source, paths, film) = Resolve(job);
                 if (job.Destination == null)
                 {
@@ -200,18 +245,20 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
                 DownloadPaths.CheckSpace(paths.Root, 0);
                 using var client = clients.CreateClient("NetzkinoView.Transfer");
+                string hash;
                 for (int attempt = 0; ; attempt++)
                 {
                     token.ThrowIfCancellationRequested();
                     if (Resolve(job).Paths != paths) throw new InvalidOperationException();
                     try
                     {
-                        await MediaTransfer.CopyAsync(client, source, paths, job, (next, speed) =>
+                        Step(2, attempt == 0 ? "Download und SHA-256" : $"Download und SHA-256 · Versuch {attempt + 1}");
+                        hash = await MediaTransfer.CopyAsync(client, source, paths, job, (next, speed) =>
                         {
                             Save(next, speed);
                             if (DownloadPolicy.Blocked(film, host.Country, DateTimeOffset.UtcNow, grants) != null)
                                 throw new InvalidOperationException();
-                        }, token);
+                        }, token, Math.Clamp(host.LimitKiB, 0, 1000000));
                         break;
                     }
                     catch (Exception e) when (attempt < 2 && !token.IsCancellationRequested &&
@@ -220,6 +267,13 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                         await Task.Delay(TimeSpan.FromSeconds(1 << attempt), token);
                     }
                 }
+                if (job.Digest != null && job.Digest != hash)
+                {
+                    job = job with { ChecksumMismatch = true };
+                    throw new InvalidDataException();
+                }
+                Save(job with { Digest = hash });
+                Step(3, "Medienprüfung");
                 var header = new byte[12];
                 await using (var file = File.OpenRead(paths.Part))
                 {
@@ -229,8 +283,14 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 if (!header.AsSpan(4,4).SequenceEqual("ftyp"u8) ||
                     Encoding.ASCII.GetString(header, 8, 4) is not ("mp42" or "mp41" or "isom" or "iso2" or "avc1"))
                     throw new InvalidDataException();
-                await host.ValidateAsync(paths.Part, token);
-                var hash = await Digest(paths.Part, token);
+                var quality = await host.ValidateAsync(paths.Part, token);
+                Save((job with { Quality = quality }).Record("Medienprüfung bestanden"));
+                if (await Verify(paths.Part) != hash)
+                {
+                    job = job with { ChecksumMismatch = true };
+                    throw new InvalidDataException();
+                }
+                Step(5, "Prüfsumme bestätigt, Datei ablegen");
                 if (Resolve(job).Paths != paths) throw new InvalidOperationException();
                 paths.CheckStage();
                 lock (_gate)
@@ -251,11 +311,12 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 DownloadPaths.CheckLinks(Path.GetDirectoryName(job.Destination)!);
                 var file = new FileInfo(job.Destination);
                 if (!file.Exists || file.LinkTarget != null || file.Length != job.Total ||
-                    await Digest(job.Destination, token) != job.Digest) throw new InvalidDataException();
+                    await Verify(job.Destination) != job.Digest) throw new InvalidDataException();
                 Save(job with { State = "Indexing" });
             }
+            Step(6, "Jellyfin-Bibliothek aktualisieren");
             if (!await host.IndexAsync(job.Destination!, token)) throw new IOException();
-            Save(job with { State = "Done", Message = null });
+            Save((job with { State = "Done", Message = null }).Record("Abgeschlossen"));
         }
         catch (Exception ex)
         {
@@ -266,7 +327,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 {
                     "Finalizing" => "Review",
                     "Indexing" => "IndexPending",
-                    _ when token.IsCancellationRequested => _requested ?? "Paused",
+                    _ when token.IsCancellationRequested => transfer.Requested ?? "Paused",
                     _ => "Failed"
                 };
                 if (state == "Cancelled") CleanPart(job);
@@ -275,12 +336,14 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     "Review" => "Ablage manuell prüfen.",
                     "IndexPending" => "Bibliotheksaufnahme ausstehend.",
                     "Failed" when ex is InvalidOperationException => "Freigabe, Nutzer oder Ziel geändert.",
+                    "Failed" when job.Step == 3 => "Medienprüfung fehlgeschlagen. MP4, Bild und Ton prüfen.",
+                    "Failed" when job.ChecksumMismatch => "SHA-256 stimmt nicht überein. Auftrag abbrechen und neu starten.",
                     "Failed" when ex is InvalidDataException => "Datei oder Fortsetzung nicht verifiziert.",
                     "Failed" when ex is HttpRequestException or TaskCanceledException => "Übertragung fehlgeschlagen.",
                     "Failed" => "Ziel, Speicher und Schreibrechte prüfen.",
                     _ => null
                 };
-                Save(job with { State = state, Message = message });
+                Save((job with { State = state, Message = message }).Record(message ?? (state == "Paused" ? "Pausiert" : "Abgebrochen")));
             }
         }
     }
