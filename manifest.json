@@ -2,11 +2,19 @@
   {
     "guid": "7c7b33fb-8528-47d8-a9bd-61831275ae27",
     "name": "NetzkinoView",
-    "description": "Netzkino-Katalog täglich oder manuell abgleichen, neue und geänderte Filme entdecken und Lizenzzeiträume nach Land prüfen.",
-    "overview": "Netzkino-Filmkatalog mit automatischer Aktualisierung, Covern und Filtern.",
+    "description": "Filme entdecken, nach IMDb-Bewertung und Stimmenzahl filtern und Lizenzzeiträume prüfen. IMDb ist standardmäßig deaktiviert.",
+    "overview": "Netzkino-Filmkatalog mit automatischer Aktualisierung und optionalen IMDb-Bewertungen.",
     "owner": "MoCommitz",
     "category": "General",
     "versions": [
+      {
+        "version": "0.4.0.0",
+        "changelog": "Optionale IMDb-Bewertungen und Stimmenzahlen, Sortierung und Mindestwerte. Unter „Import, IMDb und Einstellungen“ aktivieren. Automatischer Abruf um 05:00 Uhr Serverzeit oder manuell. Sicherung vor der Datenbankmigration.",
+        "timestamp": "2026-12-25T17:02:38Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.4.0/NetzkinoView-0.4.0.zip",
+        "checksum": "6d2681e7b43ddbb3ab2cd93cbc65d6e1",
+        "targetAbi": "12.4.0.0"
+      },
       {
         "version": "0.3.0.0",
         "changelog": "Automatischer Katalogabgleich täglich um 04:00 Uhr Serverzeit oder manuell. Fortschritt, Abbruch und Filter für neue, geänderte und vermisste Filme. Datenbanksicherung vor der Migration.",
