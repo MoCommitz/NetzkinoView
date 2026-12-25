@@ -16,10 +16,15 @@ const path = require('node:path');
       await p.evaluate(() => {
         const canvas = document.createElement('canvas');
         const image = canvas.toDataURL('image/jpeg').split(',')[1];
+        let run = null;
         window.ApiClient = {
+          ajax: async ({url}) => {
+            run = {State:url.endsWith('/Cancel')?'Cancelled':'Running', Seen:0, Added:0, Updated:0};
+          },
           getUrl: url => url,
           getPluginConfiguration: async () => ({ Country:'DE', ExpiryDays:30 }),
           getJSON: async url => {
+            if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
             if (url.endsWith('Status')) return { Films:25, Categories:1, Licensed:25, Expiring:1 };
             if (url.includes('Poster/')) return { Image:image };
             const query = new URLSearchParams(url.split('?')[1]);
@@ -34,6 +39,10 @@ const path = require('node:path');
         document.querySelector('#netzkinoConfig').dispatchEvent(new Event('pageshow'));
       });
       const cards = p.locator('#nkGrid button');
+      await p.click('#nkSync');
+      await p.getByText('Kategorien: 3 / 18').waitFor();
+      await p.click('#nkStop');
+      await p.getByText(/Abgebrochen/).waitFor();
       await cards.first().locator('img').waitFor();
       assert.equal(await cards.count(),24);
       await cards.first().click();

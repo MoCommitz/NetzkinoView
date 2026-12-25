@@ -35,8 +35,16 @@
     <div class="nk-label">NETZKINOVIEW</div>
     <h1>Filmkatalog</h1>
     <div id="nkStats" class="nk-muted" aria-live="polite"></div>
+    <div class="nk-bar">
+      <button class="nk-action" type="button" id="nkSync">Jetzt aktualisieren</button>
+      <button class="nk-action" type="button" id="nkStop" hidden>Abbrechen</button>
+      <span class="nk-muted" id="nkRun" role="status"></span>
+    </div>
+    <div class="nk-muted" id="nkSyncDetails"></div>
     <details id="nkAdmin">
       <summary>Import und Einstellungen</summary>
+      <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
+        Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
     <form id="nkSettings">
       <div class="inputContainer">
         <label for="nkCountry">Ländercode</label>
@@ -69,6 +77,7 @@
         <button type="reset">Zurücksetzen</button>
       </div>
       <div id="nkFields" class="nk-fields" hidden>
+        <label>API-Abgleich<select name="change"><option value="">Alle Filme</option><option value="new">Zuletzt neu</option><option value="updated">Zuletzt geändert</option><option value="missing">Wiederholt vermisst</option></select></label>
         <label>Genre<select id="nkGenre" name="genre"><option value="">Alle Genres</option></select></label>
         <label>Jahr von<input name="fromYear" type="number" min="1800" max="2200" placeholder="ab"></label>
         <label>Jahr bis<input name="toYear" type="number" min="1800" max="2200" placeholder="bis"></label>
@@ -218,7 +227,52 @@
       browse(current + step);
       el('Bar').scrollIntoView({block:'center'});
     };
+    let poll, visible = false, watching = false, pollId = 0, lastRun;
+    const syncStates = {Success:'Aktualisiert',Partial:'Teilweise aktualisiert',Failed:'Fehlgeschlagen',
+      Cancelled:'Abgebrochen',Interrupted:'Unterbrochen'};
+    async function syncStatus() {
+      clearTimeout(poll);
+      const request = ++pollId;
+      try {
+        const status = await api('Sync');
+        if (!visible || request !== pollId) return;
+        const r = status.Run;
+        const running = r?.State === 'Running';
+        el('Sync').disabled = running;
+        el('Stop').hidden = !running;
+        el('Run').textContent = running ? 'Kategorien: ' + status.Completed + ' / ' + status.Total :
+          r ? syncStates[r.State] + ' · ' + r.Seen + ' Filme · ' + r.Added + ' neu · ' + r.Updated + ' geändert' :
+          'Noch kein API-Abgleich';
+        el('SyncDetails').textContent = r ? 'Letzter vollständiger Abgleich: ' +
+          (r.LastSuccess ? new Date(r.LastSuccess).toLocaleString() : 'noch keiner') +
+          (r.Missing ? ' · ' + r.Missing + ' wiederholt nicht gefunden' : '') +
+          (r.Failures?.length ? ' · ' + r.Failures.join(', ') : '') : '';
+        const finished = !running && (watching || (lastRun !== undefined && lastRun !== r?.Id));
+        lastRun = r?.Id ?? null;
+        watching = running;
+        if (finished) await refresh();
+      } catch {
+        if (request !== pollId) return;
+        el('Run').textContent = 'Status nicht verfügbar';
+        el('Sync').disabled = false;
+      }
+      if (visible && request === pollId) poll = setTimeout(syncStatus, watching ? 1800 : 30000);
+    }
+    async function syncAction(cancel) {
+      el('Sync').disabled = true;
+      try {
+        await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Sync' + (cancel ? '/Cancel' : ''))});
+        watching = true;
+        msg('');
+      } catch { msg('Aktion fehlgeschlagen. Läuft gerade ein lokaler Import?'); }
+      await syncStatus();
+    }
+    el('Sync').onclick = () => syncAction(false);
+    el('Stop').onclick = () => syncAction(true);
     page.addEventListener('pagehide', () => {
+      visible = false;
+      pollId++;
+      clearTimeout(poll);
       clearTimeout(timer);
       sequence++;
       observer?.disconnect();
@@ -234,6 +288,8 @@
         s.Licensed + ' im Lizenzzeitraum für das Land · ' + s.Expiring + ' laufen bald aus. Letzter Import: ' + last;
     }
     page.addEventListener('pageshow', async () => {
+      visible = true;
+      syncStatus();
       try {
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Country').value = c.Country;

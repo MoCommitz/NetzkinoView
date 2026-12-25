@@ -27,12 +27,21 @@ public sealed partial class Catalog(string directory)
     {
         Directory.CreateDirectory(directory);
         using var db = Open();
-        using var tx = db.BeginTransaction();
         using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
         cmd.CommandText = "PRAGMA user_version";
         var version = (long)cmd.ExecuteScalar()!;
-        if (version > 1) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version > 2) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version == 1)
+        {
+            using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory, "netzkinoview-v1.backup.db"), Pooling = false
+            }.ToString());
+            backup.Open();
+            db.BackupDatabase(backup);
+        }
+        using var tx = db.BeginTransaction();
+        cmd.Transaction = tx;
         if (version == 0)
         {
             cmd.CommandText = """
@@ -51,6 +60,21 @@ public sealed partial class Catalog(string directory)
                 """;
             cmd.ExecuteNonQuery();
         }
+        if (version < 2)
+        {
+            cmd.CommandText = """
+                ALTER TABLE films ADD COLUMN misses INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE sync_runs(id TEXT PRIMARY KEY, started TEXT NOT NULL, finished TEXT,
+                    state TEXT NOT NULL, added INTEGER DEFAULT 0, updated INTEGER DEFAULT 0,
+                    seen INTEGER DEFAULT 0, failures TEXT DEFAULT '[]');
+                CREATE TABLE sync_categories(slug TEXT PRIMARY KEY, attempt TEXT NOT NULL,
+                    success TEXT, error TEXT, count INTEGER);
+                PRAGMA user_version=2;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        cmd.CommandText = "UPDATE sync_runs SET state='Interrupted' WHERE state='Running'";
+        cmd.ExecuteNonQuery();
         tx.Commit();
         Ready = true;
     }
@@ -72,47 +96,7 @@ public sealed partial class Catalog(string directory)
                 token.ThrowIfCancellationRequested();
                 var f = Film.Parse(post);
                 var first = seen.Add(f.Id);
-                cmd.Parameters.Clear();
-                void Set(string key, object? value) => cmd.Parameters.AddWithValue("$" + key, value ?? DBNull.Value);
-                Set("id", f.Id);
-                Set("title", f.Title);
-                Set("year", f.Year);
-                Set("imdb", f.Imdb);
-                Set("fsk", f.Fsk);
-                Set("drm", f.Drm);
-                Set("start", f.Start);
-                Set("end", f.End);
-                Set("countries", JsonSerializer.Serialize(f.Countries));
-                Set("offers", JsonSerializer.Serialize(f.Offers));
-                Set("genres", JsonSerializer.Serialize(f.Genres));
-                Set("stars", JsonSerializer.Serialize(f.Stars));
-                Set("director", f.Director);
-                Set("streaming", f.Streaming);
-                Set("raw", post.GetRawText());
-                Set("now", now);
-                cmd.CommandText = """
-                    INSERT INTO films(id,title,year,imdb,fsk,drm,start,end,countries,offers,genres,stars,
-                        director,streaming,raw,first_seen,last_seen,changed)
-                    VALUES($id,$title,$year,$imdb,$fsk,$drm,$start,$end,$countries,$offers,$genres,$stars,
-                        $director,$streaming,$raw,$now,$now,$now)
-                    ON CONFLICT(id) DO UPDATE SET title=$title,year=$year,imdb=$imdb,fsk=$fsk,drm=$drm,
-                        start=$start,end=$end,countries=$countries,offers=$offers,genres=$genres,stars=$stars,
-                        director=$director,streaming=$streaming,raw=$raw,last_seen=$now,
-                        changed=CASE WHEN raw<>$raw THEN $now ELSE changed END;
-                    """ + (first ? " DELETE FROM membership WHERE film=$id;" : "");
-                cmd.ExecuteNonQuery();
-                cmd.Parameters.Clear();
-                Set("id", f.Id);
-                cmd.CommandText = """
-                    INSERT OR IGNORE INTO categories VALUES($category);
-                    INSERT OR IGNORE INTO membership VALUES($id,$category);
-                    """;
-                var category = cmd.Parameters.Add("$category", SqliteType.Integer);
-                foreach (var id in f.Categories)
-                {
-                    category.Value = id;
-                    cmd.ExecuteNonQuery();
-                }
+                Upsert(cmd, post, f, now, first, true);
             }
 
             if (seen.Count == 0) throw new InvalidDataException("Leerer Katalog.");
@@ -128,6 +112,52 @@ public sealed partial class Catalog(string directory)
             tx.Commit();
         }
         finally { _writer.Release(); }
+    }
+
+    private static void Upsert(SqliteCommand cmd, JsonElement post, Film f, string now, bool first, bool changed)
+    {
+        cmd.Parameters.Clear();
+        void Set(string key, object? value) => cmd.Parameters.AddWithValue("$" + key, value ?? DBNull.Value);
+        Set("id", f.Id);
+        Set("title", f.Title);
+        Set("year", f.Year);
+        Set("imdb", f.Imdb);
+        Set("fsk", f.Fsk);
+        Set("drm", f.Drm);
+        Set("start", f.Start);
+        Set("end", f.End);
+        Set("countries", JsonSerializer.Serialize(f.Countries));
+        Set("offers", JsonSerializer.Serialize(f.Offers));
+        Set("genres", JsonSerializer.Serialize(f.Genres));
+        Set("stars", JsonSerializer.Serialize(f.Stars));
+        Set("director", f.Director);
+        Set("streaming", f.Streaming);
+        Set("raw", post.GetRawText());
+        Set("now", now);
+        Set("changed", changed);
+        cmd.CommandText = """
+            INSERT INTO films(id,title,year,imdb,fsk,drm,start,end,countries,offers,genres,stars,
+                director,streaming,raw,first_seen,last_seen,changed)
+            VALUES($id,$title,$year,$imdb,$fsk,$drm,$start,$end,$countries,$offers,$genres,$stars,
+                $director,$streaming,$raw,$now,$now,$now)
+            ON CONFLICT(id) DO UPDATE SET title=$title,year=$year,imdb=$imdb,fsk=$fsk,drm=$drm,
+                start=$start,end=$end,countries=$countries,offers=$offers,genres=$genres,stars=$stars,
+                director=$director,streaming=$streaming,raw=$raw,last_seen=$now,misses=0,
+                changed=CASE WHEN $changed AND raw<>$raw THEN $now ELSE changed END;
+            """ + (first ? " DELETE FROM membership WHERE film=$id;" : "");
+        cmd.ExecuteNonQuery();
+        cmd.Parameters.Clear();
+        Set("id", f.Id);
+        cmd.CommandText = """
+            INSERT OR IGNORE INTO categories VALUES($category);
+            INSERT OR IGNORE INTO membership VALUES($id,$category);
+            """;
+        var category = cmd.Parameters.Add("$category", SqliteType.Integer);
+        foreach (var id in f.Categories)
+        {
+            category.Value = id;
+            cmd.ExecuteNonQuery();
+        }
     }
 
     public Snapshot Status(string country, int days, DateTimeOffset time)

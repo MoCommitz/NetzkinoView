@@ -58,6 +58,16 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton(_ => new Catalog(Plugin.Instance.DataFolderPath));
         services.AddHostedService<DatabaseStartup>();
+        services.AddHttpClient("NetzkinoView.Capi", c => c.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
+            }).RemoveAllLoggers();
+        services.AddSingleton(sp => new NetzkinoClient(sp.GetRequiredService<IHttpClientFactory>(), TimeProvider.System));
+        services.AddSingleton<SyncCoordinator>();
+        services.AddHostedService(sp => sp.GetRequiredService<SyncCoordinator>());
         services.AddHttpClient("NetzkinoView.Posters", c => c.Timeout = TimeSpan.FromSeconds(12))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {

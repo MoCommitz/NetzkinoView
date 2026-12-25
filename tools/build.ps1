@@ -12,8 +12,9 @@ try {
     }
     & $dotnet build NetzkinoView.slnx -c Release -m:1 --no-restore -p:UseSharedCompilation=false
     if ($LASTEXITCODE) { throw 'Build fehlgeschlagen' }
-    $options = @()
-    if (!$WithLocalSnapshot) { $options = @('--filter','Category!=LocalSnapshot') }
+    $filter = 'Category!=Live'
+    if (!$WithLocalSnapshot) { $filter += '&Category!=LocalSnapshot' }
+    $options = @('--filter', $filter)
     & $dotnet test tests/Tests.csproj -c Release --no-build --no-restore @options
     if ($LASTEXITCODE) { throw 'Tests fehlgeschlagen' }
     $dll = Get-Item src/bin/Release/net10.0/Jellyfin.Plugin.NetzkinoView.dll

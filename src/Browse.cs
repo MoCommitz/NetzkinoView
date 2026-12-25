@@ -14,6 +14,7 @@ public sealed class BrowseQuery
     [RegularExpression("yes|no|unknown")] public string? Drm { get; set; }
     [RegularExpression("avod|svod|fast")] public string? Offer { get; set; }
     [RegularExpression("active|expiring|expired|unknown")] public string? License { get; set; }
+    [RegularExpression("new|updated|missing")] public string? Change { get; set; }
     [RegularExpression("title|reverse|newest|oldest|expiry|added")] public string? Sort { get; set; }
     [Range(1, 1000000)] public int Page { get; set; } = 1;
 }
@@ -59,7 +60,9 @@ public sealed partial class Catalog
         };
 
         const string filtered = """
-            WITH classified AS (
+            WITH latest AS (
+                SELECT finished FROM sync_runs WHERE state IN ('Success','Partial') ORDER BY rowid DESC LIMIT 1
+            ), classified AS (
                 SELECT *, CASE
                     WHEN start IS NULL OR end IS NULL OR end < start OR json_array_length(countries)=0 THEN 'unknown'
                     WHEN end < $now THEN 'expired'
@@ -68,6 +71,9 @@ public sealed partial class Catalog
                     WHEN end <= $until THEN 'expiring' ELSE 'active' END AS state
                 FROM films
                 WHERE ($search='' OR nk_matches(title,director,stars,imdb))
+                  AND ($change IS NULL OR ($change='new' AND first_seen=(SELECT finished FROM latest))
+                    OR ($change='updated' AND changed=(SELECT finished FROM latest) AND changed<>first_seen)
+                    OR ($change='missing' AND misses>=2))
                   AND ($genre IS NULL OR EXISTS (SELECT 1 FROM json_each(genres) WHERE value=$genre COLLATE NOCASE))
                   AND ($offer IS NULL OR EXISTS (SELECT 1 FROM json_each(offers) WHERE value=$offer COLLATE NOCASE))
                   AND ($from IS NULL OR year >= $from) AND ($to IS NULL OR year <= $to)
@@ -88,6 +94,7 @@ public sealed partial class Catalog
         Set("drm", query.Drm);
         Set("fsk", query.Fsk);
         Set("license", query.License);
+        Set("change", query.Change);
         token.ThrowIfCancellationRequested();
         cmd.CommandText = filtered + " SELECT count(*)" + where;
         int total = Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);

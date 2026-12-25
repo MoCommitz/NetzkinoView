@@ -1,6 +1,16 @@
 # NetzkinoView
 
-Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Der Katalog ist separat bereitzustellen. Diese Version enthält keine Streaming- oder Downloadfunktion.
+Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Diese Version enthält keine Streaming- oder Downloadfunktion.
+
+## Automatische Katalogpflege ab 0.3.0
+
+Über **Jetzt aktualisieren** kann ein leerer Katalog direkt aus der Netzkino-API aufgebaut werden. Ein lokaler JSON-Import bleibt optional. Der Standardtrigger unter **Dashboard → Geplante Aufgaben → NetzkinoView – Katalog aktualisieren** ist täglich um 04:00 Uhr Serverzeit. Dort lässt sich der Zeitplan ändern oder der Trigger entfernen. Beim Serverstart selbst erfolgt kein Katalogabruf.
+
+Ein Abgleich liest 18 bekannte Kategorien von api.netzkino.de.simplecache.net. Der Status zeigt den letzten vollständigen Erfolg, Fortschritt, Fehler und Zähler. Die Filter „Zuletzt neu“ und „Zuletzt geändert“ beziehen sich auf den letzten übernommenen vollständigen oder teilweisen API-Lauf. Nach zwei vollständigen Läufen ohne Sichtung wird ein Film als vermisst markiert. Er bleibt im Katalog. Die Listen können nur den von ihnen erfassten Teil des Angebots abbilden.
+
+Bei Fehlern einzelner Kategorien werden gültige Listen übernommen. Bestehende Kategoriezuordnungen bleiben in diesem Fall erhalten. Jellyfin erhält bei Teilfehlern einen Aufgabenfehler, damit der unvollständige Lauf erkennbar bleibt. Bei Abbruch oder Gesamtausfall bleibt der Filmbestand unverändert. Ein weiterer Start während eines Abgleichs verwendet denselben Lauf. Ein lokaler Import ist währenddessen gesperrt.
+
+Beim Upgrade von Datenbankschema 1 entsteht vor der Migration im Plugin-Datenverzeichnis die Sicherung `netzkinoview-v1.backup.db`. Genügend freien Platz für Datenbankkopie und Transaktion einplanen. Vor einem Downgrade den Dienst stoppen und die zur alten Version passende Sicherung wiederherstellen.
 
 ## Filmübersicht ab 0.2.0
 
@@ -19,7 +29,7 @@ Die Suche läuft lokal. Für sichtbare Cover ruft der Server JPEG-Dateien von d3
 
 3. Speichern, den Plugin-Katalog neu laden und **NetzkinoView** installieren.
 4. Jellyfin neu starten. Bei Home Assistant die Jellyfin-App neu starten.
-5. In den Plugin-Einstellungen Land und Warnfrist festlegen und eine lokale `netzkino.json` auswählen.
+5. In den Plugin-Einstellungen Land und Warnfrist festlegen und **Jetzt aktualisieren** oder eine lokale `netzkino.json` auswählen.
 
 Das Repository für spätere Updates eingetragen lassen. Im [Release-Verzeichnis](https://github.com/MoCommitz/NetzkinoView/releases) stehen die Pakete auch einzeln bereit. Der erste Build wurde lokal getestet. Die Installation in der Home Assistant Community App ist noch nicht bestätigt.
 
@@ -41,6 +51,13 @@ dotnet restore NetzkinoView.slnx
 Das Skript baut das Release, führt die Tests mit synthetischen Daten aus und schreibt das ZIP unter `artifacts/`. Der optionale Schalter `-WithLocalSnapshot` setzt den ursprünglichen, nicht veröffentlichten Datensatz voraus.
 
 Optional prüft `node tests/ui.cjs` die eingebettete Oberfläche mit Playwright und lokalem Chrome bei 360 und 1280 Pixeln Breite. Die Jellyfin-API und die Bilddaten sind dabei simuliert.
+
+Der Build schließt Netztests aus. Separater Live-Test nach einem Release-Build mit temporärer SQLite-Datenbank und höchstens 100 Sekunden für den Abgleich
+
+```powershell
+$env:NETZKINO_LIVE = '1'
+dotnet test tests/Tests.csproj -c Release --no-build --filter Category=Live
+```
 
 ## Neue Version veröffentlichen
 
