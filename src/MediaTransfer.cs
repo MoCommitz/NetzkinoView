@@ -24,8 +24,8 @@ public static class MediaTransfer
         progress(bytes);
     }
 
-    public static async Task<string> CopyAsync(HttpClient client, Uri uri, DownloadPaths paths, DownloadJob job,
-        Action<DownloadJob, long> checkpoint, CancellationToken token, int limitKiB = 0)
+    public static async Task<string?> CopyAsync(HttpClient client, Uri uri, DownloadPaths paths, DownloadJob job,
+        Action<DownloadJob, long> checkpoint, CancellationToken token, int limitKiB = 0, bool verify = false)
     {
         DownloadPaths.CheckLinks(paths.Stage);
         var part = new FileInfo(paths.Part);
@@ -34,11 +34,16 @@ public static class MediaTransfer
         if (offset < job.Bytes || (offset > 0 && (job.Total == null || offset > job.Total ||
             !EntityTagHeaderValue.TryParse(job.Tag, out var saved) || saved.IsWeak || saved.Tag == "*")))
             throw new InvalidDataException("Keine sichere Fortsetzung.");
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
         await using var output = new FileStream(paths.Part, part.Exists ? FileMode.Open : FileMode.CreateNew,
             FileAccess.ReadWrite, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (output.Length != offset) throw new IOException();
-        if (offset > 0)
+        if (hash == null)
+        {
+            output.Position = offset;
+            job = job with { Bytes = offset, Hashed = 0 };
+        }
+        else if (offset > 0)
         {
             job = job with { Bytes = offset, Hashed = 0 };
             checkpoint(job, 0);
@@ -48,7 +53,7 @@ public static class MediaTransfer
         if (offset > 0 && offset == job.Total)
         {
             checkpoint(job with { Bytes = offset }, 0);
-            return Convert.ToHexString(hash.GetHashAndReset());
+            return hash == null ? null : Convert.ToHexString(hash.GetHashAndReset());
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -102,7 +107,7 @@ public static class MediaTransfer
             if (n == 0) break;
             if (n > total - bytes) throw new InvalidDataException();
             await output.WriteAsync(buffer.AsMemory(0, n), token);
-            hash.AppendData(buffer, 0, n);
+            hash?.AppendData(buffer, 0, n);
             bytes += n;
             if (limitKiB > 0)
             {
@@ -116,14 +121,14 @@ public static class MediaTransfer
             {
                 var elapsed = watch.ElapsedMilliseconds;
                 DownloadPaths.CheckSpace(volume, total - bytes);
-                checkpoint(job with { Bytes = bytes, Hashed = bytes }, (bytes - lastBytes) * 1000 / (elapsed - last));
+                checkpoint(job with { Bytes = bytes, Hashed = verify ? bytes : 0 }, (bytes - lastBytes) * 1000 / (elapsed - last));
                 last = elapsed;
                 lastBytes = bytes;
             }
         }
         await output.FlushAsync(token);
-        checkpoint(job with { Bytes = bytes, Hashed = bytes }, 0);
+        checkpoint(job with { Bytes = bytes, Hashed = verify ? bytes : 0 }, 0);
         if (bytes != total) throw new HttpRequestException("Incomplete");
-        return Convert.ToHexString(hash.GetHashAndReset());
+        return hash == null ? null : Convert.ToHexString(hash.GetHashAndReset());
     }
 }

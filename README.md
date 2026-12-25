@@ -21,20 +21,24 @@ Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagen
 - **Einstellungen** bündelt Downloadziel, Parallelität (1 bis 4, Standard 1), Limit pro Übertragung in Mbit/s (0 für unbegrenzt), Land, IMDb und lokalen Import. Das Limit greift ab dem nächsten Start oder Fortsetzen. Eine kleinere Parallelität lässt laufende Aufträge fertig werden.
 - **Info** zeigt die installierte Version, den Projektlink und bis zu 100 Downloadereignisse. Pro Auftrag bleiben die letzten 40 Ereignisse gespeichert.
 
-### Laufzeit und Dateivergleich ab 0.7.1
+### Laufzeit und Dateivergleich ab 0.8.1
 
-Unter **Einstellungen → Zweiten SHA-256-Durchlauf überspringen** kannst du das erneute Lesen nach der Medienprüfung abschalten. Standardmäßig bleibt der Vergleich aktiv. Die Einstellung gilt serverweit ab dem nächsten Start oder Fortsetzen eines Downloads. Bei übersprungenem Vergleich prüft das Plugin weiterhin die Dateigröße und Medieninformationen. Inhaltsänderungen gleicher Länge können unentdeckt bleiben. Beim Wiederaufnehmen einer Teildatei und bei einem erneuten Bibliotheksscan bleiben die bisherigen Hashprüfungen erhalten.
+**Einstellungen → SHA-256-Dateivergleich aktivieren** ist standardmäßig auch nach dem Upgrade ausgeschaltet. Die frühere Option zum Überspringen des zweiten Durchlaufs entfällt. Ohne Vergleich berechnet das Plugin keinen SHA-256-Hash der Filmdaten und überspringt Schritt 4. Größe, Container, Bild und Ton werden weiterhin geprüft. Fehler bei unveränderter Dateigröße können unentdeckt bleiben. Die Einstellung gilt ab dem nächsten Start oder Fortsetzen eines Auftrags. Bei einer unterbrochenen Dateiablage vergleicht das Plugin nur bei aktivierter Option und vorhandenem Referenzwert. Andernfalls prüft es Größe und Medieninformationen.
 
 **Downloads** zeigt den ersten Start, die aktive Gesamtdauer ohne Pausen und die Zeit im aktuellen Schritt. Die Restzeit gilt für den laufenden Übertragungs- oder Prüfvorgang. Sie basiert auf den letzten bis zu fünf vollständigen Prozentpunkten. Für die Medienprüfung liefert Jellyfin keine messbaren Zwischenschritte.
 
 ### Die sechs Schritte eines Auftrags
 
 1. Freigabe, Ziel und Speicher prüfen.
-2. Film herunterladen und gleichzeitig SHA-256 berechnen. Beim Fortsetzen wird der vorhandene Teil zuerst in den Hash einbezogen.
+2. Film herunterladen. Nur bei aktiviertem Vergleich berechnet das Plugin SHA-256 und bezieht beim Fortsetzen den vorhandenen Teil ein.
 3. Container und Medieninformationen prüfen. Jellyfin liefert Auflösung und Videocodec. Während der Prüfung zeigt ein animierter Balken die laufende Arbeit an.
-4. Die gespeicherte Datei erneut lesen und SHA-256 vergleichen. Der Fortschritt basiert auf gelesenen Bytes. Bei einer Abweichung den Auftrag abbrechen und neu starten. Dieser Vergleich prüft die lokale Ablage. Eine unabhängige Prüfsumme des Anbieters liegt nicht vor.
+4. Nur bei aktiviertem Vergleich die gespeicherte Datei erneut lesen und SHA-256 vergleichen. Der Fortschritt basiert auf gelesenen Bytes. Bei einer Abweichung den Auftrag abbrechen und neu starten. Dieser Vergleich prüft die lokale Ablage. Eine unabhängige Prüfsumme des Anbieters liegt nicht vor.
 5. Die geprüfte Datei in den Filmordner verschieben.
 6. Den Ordner bei Jellyfin melden und die Aufnahme in die Bibliothek prüfen.
+
+### Wenn die Bibliotheksaufnahme aussteht
+
+Nach 30 Sekunden ohne Bestätigung zeigt **Downloads** den Auftrag unterhalb der aktiven Downloads an. NetzkinoView prüft beim Start und in wachsenden Abständen bis zu 15 Minuten, ob Jellyfin die Datei am erwarteten Pfad kennt. Bei passender Größe und bestätigtem Bibliothekseintrag wechselt der Auftrag in den eingeklappten **Verlauf**. Für bereits abgelegte Dateien in Schritt 6 kannst du mit **Bibliotheksscan neu starten** die Prüfung sofort anfordern. Das wiederholt weder Download noch Medienprüfung oder Hashvergleich. Bei ausbleibender Bestätigung prüfe den Dateipfad in Jellyfin.
 
 ## Downloadverwaltung
 

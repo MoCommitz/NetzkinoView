@@ -28,12 +28,13 @@ public interface IDownloadHost
 {
     int ParallelDownloads => 1;
     int LimitKiB => 0;
-    bool SkipDownloadVerification => false;
+    bool VerifyDownloadSha256 => false;
     string Country { get; }
     string Selected { get; }
     bool IsAdmin(Guid user);
     IReadOnlyList<DownloadTarget> Targets();
     Task<string> ValidateAsync(string path, CancellationToken token);
+    bool IsIndexed(string path);
     Task<bool> IndexAsync(string path, CancellationToken token);
 }
 
@@ -42,7 +43,7 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
 {
     public int ParallelDownloads => Plugin.Instance.Configuration.ParallelDownloads;
     public int LimitKiB => Plugin.Instance.Configuration.LimitKiB;
-    public bool SkipDownloadVerification => Plugin.Instance.Configuration.SkipDownloadVerification;
+    public bool VerifyDownloadSha256 => Plugin.Instance.Configuration.VerifyDownloadSha256;
     public string Country => Plugin.Instance.Configuration.Country;
     public string Selected => Plugin.Instance.Configuration.DownloadTarget;
 
@@ -87,13 +88,16 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
         return $"{video.Width} × {video.Height} · {video.Codec}";
     }
 
+    public bool IsIndexed(string path) => library.FindByPath(path, false) != null;
+
     public async Task<bool> IndexAsync(string path, CancellationToken token)
     {
+        if (IsIndexed(path)) return true;
         monitor.ReportFileSystemChanged(Path.GetDirectoryName(path)!);
         for (int i = 0; i < 6; i++)
         {
             await Task.Delay(TimeSpan.FromSeconds(5), token);
-            if (library.FindByPath(path, false) != null) return true;
+            if (IsIndexed(path)) return true;
         }
         return false;
     }

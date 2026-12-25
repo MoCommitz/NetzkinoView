@@ -34,7 +34,9 @@
       #nkTabs button[aria-selected=true]{border-color:#28b9db;background:#28b9db15;font-weight:600}
       #nkTabs button:hover{background:#8797ab22}
       #nkLog li{padding:.6em 0;border-bottom:1px solid #8797ab33;overflow-wrap:anywhere}
-      #nkJobs .nk-action{margin:.65em .5em 0 0}
+      #nkQueue .nk-action{margin:.65em .5em 0 0}
+      #nkArchive summary{cursor:pointer;font-size:1.15em;font-weight:600;padding:1em 0}
+      #nkPending article{overflow-wrap:anywhere;border-top:1px solid #8797ab44;padding:.9em 0}
       #nkJobs .nk-progress{display:flex;align-items:center;gap:.8em;margin:.5em 0}
       #nkJobs .nk-progress strong{white-space:nowrap;font-variant-numeric:tabular-nums}
       #nkJobs progress{flex:1;min-width:0;accent-color:#28b9db}
@@ -149,8 +151,15 @@
       <div id="nkSpace" class="nk-muted"></div>
       <h2>Aufträge</h2>
       <div id="nkJobs"></div>
-      <h2>Verlauf</h2>
-      <div id="nkHistory"></div>
+      <section id="nkPendingSection" hidden>
+        <h2>Bibliotheksaufnahme ausstehend</h2>
+        <p class="nk-muted">NetzkinoView prüft automatisch, ob Jellyfin die Datei inzwischen kennt. Ein erneuter Scan lädt den Film nicht noch einmal herunter.</p>
+        <div id="nkPending"></div>
+      </section>
+      <details id="nkArchive">
+        <summary id="nkHistoryTitle">Verlauf</summary>
+        <div id="nkHistory"></div>
+      </details>
     </section>
     <section id="nkAbout" role="tabpanel" aria-labelledby="nkTabAbout" hidden>
       <h2 id="nkVersion">NetzkinoView</h2>
@@ -175,8 +184,8 @@
       <p class="nk-muted">0 Mbit/s bedeutet unbegrenzt. Das Limit gilt ab dem nächsten Start oder Fortsetzen.</p>
       <button class="nk-action" id="nkLight" type="button">Schonbetrieb einstellen · 1 Download mit 20 Mbit/s</button>
       <p class="nk-muted">Die Vorgabe wird erst nach dem Speichern wirksam. Die Dateiprüfung bleibt unverändert.</p>
-      <label><input id="nkSkipVerify" type="checkbox" aria-describedby="nkSkipHint"> Zweiten SHA-256-Durchlauf überspringen</label>
-      <p class="nk-muted" id="nkSkipHint">Spart das erneute Lesen der Datei. Der Hash beim Download, die Größenprüfung und die Medienprüfung bleiben aktiv. Änderungen am Dateiinhalt können unentdeckt bleiben. Gilt ab dem nächsten Start oder Fortsetzen.</p>
+      <label><input id="nkVerifySha" type="checkbox" aria-describedby="nkVerifyHint"> SHA-256-Dateivergleich aktivieren</label>
+      <p class="nk-muted" id="nkVerifyHint">Standardmäßig aus. Aktiviert berechnet das Plugin SHA-256 beim Download und liest die Datei zum Vergleich erneut. Ohne Vergleich bleiben Größen- und Medienprüfung aktiv. Änderungen bei gleicher Dateigröße können unentdeckt bleiben. Gilt ab dem nächsten Start oder Fortsetzen.</p>
       <h2>Katalog und IMDb</h2>
       <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
         Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
@@ -309,11 +318,11 @@
         box.append(line);
       }
       const steps = ['', 'Vorbereitung','Download mit SHA-256','Medienprüfung','Datei mit Download vergleichen','Datei ablegen','Bibliothek aktualisieren'];
-      if (job.VerificationSkipped && job.Step !== 4) {
+      if (job.VerificationSkipped) {
+        if (!job.Digest) steps[2] = 'Download';
         steps[4] = 'Vergleich übersprungen';
-        box.append(node('div','Zweiter SHA-256-Durchlauf übersprungen','nk-muted'));
       }
-      const checking = job.Step === 4 || (job.Step === 2 && job.Hashed < job.Bytes);
+      const checking = !job.VerificationSkipped && (job.Step === 4 || (job.Step === 2 && job.Hashed < job.Bytes));
       const total = checking && job.Step === 2 ? job.Bytes : job.Total;
       const done = checking ? job.Hashed : job.Bytes;
       const label = checking && job.Step === 2 ? 'SHA-256 der Teildatei' : steps[job.Step];
@@ -364,7 +373,7 @@
       if (['Queued','Running'].includes(job.State)) action('pause','Pausieren');
       if (!job.ChecksumMismatch && ['Paused','Failed'].includes(job.State)) action('resume','Fortsetzen');
       if (['Queued','Running','Paused','Failed'].includes(job.State)) action('cancel','Abbrechen');
-      if (job.State === 'IndexPending') action('index','Indexierung wiederholen');
+      if (job.State === 'IndexPending') action('index','Bibliotheksscan neu starten');
       if (job.State === 'Review') action('cancel','Prüfung abschließen');
       return box;
     }
@@ -380,14 +389,23 @@
         grid.querySelectorAll('[data-film]').forEach(badge);
         if (activePanel === 'Queue') {
           const past = j => ['Done','Cancelled'].includes(j.State);
-          const live = rows.filter(j => !past(j));
+          const live = rows.filter(j => !past(j) && j.State !== 'IndexPending');
+          const pending = rows.filter(j => j.State === 'IndexPending');
           const history = rows.filter(past);
           const focused = document.activeElement?.dataset.operation;
           el('Jobs').replaceChildren(...live.map(renderJob));
-          el('History').replaceChildren(...history.map(renderJob));
-          if (!live.length) el('Jobs').textContent = 'Keine offenen Aufträge. Starte einen Download in den Filmdetails.';
-          if (!history.length) el('History').textContent = 'Noch keine abgeschlossenen Aufträge.';
-          if (focused) [...el('Jobs').querySelectorAll('button')].find(b => b.dataset.operation === focused)?.focus({preventScroll:true});
+          el('PendingSection').hidden = !pending.length;
+          el('Pending').replaceChildren(...pending.map(renderJob));
+          if (!live.length) el('Jobs').textContent = 'Keine laufenden oder wartenden Downloads.';
+          const completed = history.filter(j => j.State === 'Done').length;
+          el('HistoryTitle').textContent = 'Verlauf · ' + completed + ' abgeschlossen · ' + (history.length-completed) + ' abgebrochen';
+          const archive = el('Archive');
+          archive.ontoggle = () => {
+            el('History').replaceChildren(...(archive.open ? history.map(renderJob) : []));
+            if (!history.length && archive.open) el('History').textContent = 'Noch keine abgeschlossenen Aufträge.';
+          };
+          if (archive.open) archive.ontoggle();
+          if (focused) [...el('Queue').querySelectorAll('button')].find(b => b.dataset.operation === focused)?.focus({preventScroll:true});
         }
         if (activePanel === 'About') {
           const events = rows.flatMap(j => (j.Events || []).map(e => ({...e,Title:j.Title})));
@@ -904,7 +922,7 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Parallel').value = c.ParallelDownloads || 1;
         el('Limit').value = ((c.LimitKiB || 0) * 8192 / 1000000).toFixed(6).replace(/\.?0+$/, '');
-        el('SkipVerify').checked = c.SkipDownloadVerification === true;
+        el('VerifySha').checked = c.VerifyDownloadSha256 === true;
         el('Country').value = c.Country;
         el('Days').value = c.ExpiryDays;
         const target = el('Target');
@@ -928,7 +946,7 @@
         c.Country = el('Country').value.toUpperCase();
         c.ParallelDownloads = Number(el('Parallel').value);
         c.LimitKiB = Math.round(Number(el('Limit').value)*1000000/8192);
-        c.SkipDownloadVerification = el('SkipVerify').checked;
+        c.VerifyDownloadSha256 = el('VerifySha').checked;
         c.ExpiryDays = Number(el('Days').value);
         if (!el('Target').disabled) c.DownloadTarget = el('Target').value;
         c.EnableImdb = el('EnableImdb').checked;

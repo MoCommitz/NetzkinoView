@@ -129,16 +129,18 @@ public sealed class DownloadTests : IDisposable
         public string Country => "DE";
         public string Selected => "test";
         public int ParallelDownloads { get; set; } = 1;
-        public bool SkipDownloadVerification { get; set; }
+        public bool VerifyDownloadSha256 { get; set; }
         public Func<string,CancellationToken,Task<string>>? Probe;
         public bool Enabled = true;
         public bool Indexed = true;
+        public bool AlreadyIndexed;
+        public bool IsIndexed(string path) => AlreadyIndexed;
         public int Scans;
         public bool IsAdmin(Guid user) => Enabled && user == admin;
         public IReadOnlyList<DownloadTarget> Targets() => [new("test","Movies",root)];
         public Task<string> ValidateAsync(string path, CancellationToken token)
         {
-            Assert.EndsWith(".part", path);
+            Assert.True(path.EndsWith(".part", StringComparison.Ordinal) || path.EndsWith(".mp4", StringComparison.Ordinal));
             if (Probe != null) return Probe(path,token);
             return Task.FromResult("640 × 360 · h264");
         }
@@ -299,7 +301,11 @@ public sealed class DownloadTests : IDisposable
         Task Transfer() => MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,(_,_)=>{},default);
         if (valid)
         {
-            var digest = await MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,(_,_)=>{},default);
+            Assert.Null(await MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,
+                (j,_)=>Assert.Equal(0,j.Hashed),default));
+            Assert.Equal("12345678",await File.ReadAllTextAsync(paths.Part));
+            await File.WriteAllTextAsync(paths.Part,"1234");
+            var digest = await MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,(_,_)=>{},default,verify:true);
             Assert.Equal(Convert.ToHexString(SHA256.HashData("12345678"u8)),digest);
         }
         else await Assert.ThrowsAsync<InvalidDataException>(Transfer);
@@ -307,8 +313,35 @@ public sealed class DownloadTests : IDisposable
     }
 
     [Fact]
+    public async Task ReconcileOldPendingJobsWithoutRepeatingTransferProbeOrHash()
+    {
+        await Import();
+        _host.AlreadyIndexed = true;
+        _host.VerifyDownloadSha256 = true;
+        _host.Probe = (_,_) => throw new InvalidOperationException();
+        using var queue = Queue();
+        var id = queue.Enqueue(7,_admin);
+        var paths = DownloadPaths.For(_host.Targets()[0].Root,_db.DownloadFilm(7)!,id);
+        Directory.CreateDirectory(paths.Folder);
+        await File.WriteAllBytesAsync(paths.Final,"test"u8.ToArray());
+        _db.SaveJob(Assert.Single(_db.Jobs()) with
+        {
+            State="IndexPending",Step=6,Bytes=4,Total=4,Destination=paths.Final,Digest="legacy",
+            Message="Bibliotheksaufnahme ausstehend."
+        });
+        await queue.StartAsync(default);
+        var done = await Wait("Done");
+        await queue.StopAsync(default);
+        Assert.Null(done.Message);
+        Assert.Equal(0,_host.Scans);
+        Assert.Equal(0,_http.Calls);
+        Assert.Equal("test",await File.ReadAllTextAsync(paths.Final));
+    }
+
+    [Fact]
     public async Task AtomicPublishAndIndexRetryDoNotRepeatTransfer()
     {
+        _host.VerifyDownloadSha256 = true;
         await Import();
         var fixture = Environment.GetEnvironmentVariable("NETZKINOVIEW_FIXTURE");
         var data = fixture == null ? "\0\0\0\u0018ftypisomTEST"u8.ToArray() : await File.ReadAllBytesAsync(fixture);
@@ -326,7 +359,8 @@ public sealed class DownloadTests : IDisposable
         Assert.Contains("[imdbid-tt00123]",pending.Destination);
         _host.Indexed = true;
         queue.Control(id,"index",_admin);
-        await Wait("Done");
+        var completed = await Wait("Done");
+        Assert.Single(completed.Events!, e => e.Step == 4);
         await queue.StopAsync(default);
         Assert.Equal(1,_http.Calls);
         Assert.Equal(2,_host.Scans);
@@ -367,12 +401,11 @@ public sealed class DownloadTests : IDisposable
     }
 
     [Fact]
-    public async Task OptionalSkipKeepsTransferHashAndProbe()
+    public async Task DefaultSkipsBothHashesAndRetainsMediaProbe()
     {
         await Import();
         using var queue = Queue();
-        Assert.False(new PluginConfiguration().SkipDownloadVerification);
-        _host.SkipDownloadVerification = true;
+        Assert.False(new PluginConfiguration().VerifyDownloadSha256);
         var data = "\0\0\0\u0018ftypisomTEST"u8.ToArray();
         _http.Respond = _ => Reply(data);
         _host.Probe = async (_,token) =>
@@ -386,7 +419,8 @@ public sealed class DownloadTests : IDisposable
         await queue.StopAsync(default);
         Assert.True(job.VerificationSkipped);
         Assert.Equal("Test", job.Quality);
-        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), job.Digest);
+        Assert.Null(job.Digest);
+        Assert.DoesNotContain(job.Events!, e => e.Text.Contains("SHA-256"));
         Assert.Contains(job.Events!, e => e.Step == 4 && e.Text.Contains("übersprungen"));
         Assert.DoesNotContain(job.Events!, e => e.Text.Contains("Prüfsumme bestätigt"));
         Assert.NotNull(job.Started);
@@ -396,6 +430,7 @@ public sealed class DownloadTests : IDisposable
     [Fact]
     public async Task ChangedFileIsBlockedAtChecksum()
     {
+        _host.VerifyDownloadSha256 = true;
         await Import();
         using var queue = Queue();
         _http.Respond = _ => Reply("\0\0\0\u0018ftypisomTEST"u8.ToArray());
@@ -501,6 +536,7 @@ public sealed class DownloadTests : IDisposable
     [InlineData(false)]
     public async Task InterruptedFinalizationOnlyIndexesVerifiedFile(bool same)
     {
+        _host.VerifyDownloadSha256 = true;
         await Import();
         using var queue = Queue();
         var id = queue.Enqueue(7, _admin);
@@ -518,6 +554,31 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(same ? 1 : 0, _host.Scans);
         Assert.Equal(0, _http.Calls);
         Assert.Equal(same ? "test" : "keep", await File.ReadAllTextAsync(paths.Final));
+    }
+
+    [Theory]
+    [InlineData(false, "legacy-digest")]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    public async Task RecoveryUsesProbeWithoutEnabledComparisonAndReference(bool enabled, string? digest)
+    {
+        await Import();
+        _host.VerifyDownloadSha256 = enabled;
+        using var queue = Queue();
+        var id = queue.Enqueue(7,_admin);
+        var paths = DownloadPaths.For(_host.Targets()[0].Root,_db.DownloadFilm(7)!,id);
+        Directory.CreateDirectory(paths.Folder);
+        await File.WriteAllBytesAsync(paths.Final,"test"u8.ToArray());
+        _db.SaveJob(Assert.Single(_db.Jobs()) with
+        {
+            State="Indexing", Digest=digest, Bytes=4, Total=4, Destination=paths.Final
+        });
+        await queue.StartAsync(default);
+        var job = await Wait("Done");
+        await queue.StopAsync(default);
+        Assert.Contains(job.Events!, e => e.Step == 3);
+        Assert.DoesNotContain(job.Events!, e => e.Step == 4);
+        Assert.Equal(0,_http.Calls);
     }
 
     [Fact]
@@ -560,7 +621,7 @@ public sealed class DownloadTests : IDisposable
             (_,rate) => speed = Math.Max(speed,rate),default,1024);
         Assert.True(watch.ElapsedMilliseconds >= 1400);
         Assert.InRange(speed,1L,1153434L);
-        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)),hash);
+        Assert.Null(hash);
     }
 
     [Fact]

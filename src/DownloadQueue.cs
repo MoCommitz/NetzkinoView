@@ -154,6 +154,34 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         }
     }
 
+    private string PublishedPath(DownloadJob job)
+    {
+        if (!host.IsAdmin(job.Owner) || job.Destination == null ||
+            !DownloadPaths.Inside(Target(job.Target).Root, job.Destination)) throw new InvalidOperationException();
+        DownloadPaths.CheckLinks(Path.GetDirectoryName(job.Destination)!);
+        var file = new FileInfo(job.Destination);
+        if (!file.Exists || file.LinkTarget != null || file.Length != job.Total) throw new InvalidDataException();
+        return job.Destination;
+    }
+
+    private void Reconcile(DownloadJob pending)
+    {
+        try
+        {
+            if (!host.IsIndexed(PublishedPath(pending))) return;
+            lock (_gate)
+            {
+                var current = catalog.Jobs().FirstOrDefault(j => j.Id == pending.Id);
+                if (current is not { State: "IndexPending", Step: 6 } || current.Destination != pending.Destination) return;
+                catalog.SaveJob((current with { State = "Done", Message = null }).Record("In Jellyfin gefunden"));
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug("NetzkinoView: Bibliotheksstatus {Id} nicht verfügbar ({Type})", pending.Id, ex.GetType().Name);
+        }
+    }
+
     private async Task RunQueue(CancellationToken stoppingToken)
     {
         lock (_gate)
@@ -162,6 +190,9 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 catalog.SaveJob((job with { State = "Paused", Message = "Serverneustart" }).Record("Nach Serverneustart pausiert"));
         }
         var tasks = new List<Task>();
+        var nextCheck = DateTimeOffset.MinValue;
+        var checkDelay = 1;
+        DownloadJob[] pending = [];
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -173,8 +204,25 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
                     continue;
                 }
+                if (pending.Length == 0)
+                {
+                    nextCheck = DateTimeOffset.MinValue;
+                    checkDelay = 1;
+                }
+                else if (DateTimeOffset.UtcNow >= nextCheck)
+                {
+                    foreach (var item in pending)
+                    {
+                        stoppingToken.ThrowIfCancellationRequested();
+                        Reconcile(item);
+                    }
+                    nextCheck = DateTimeOffset.UtcNow.AddMinutes(checkDelay);
+                    checkDelay = Math.Min(15, checkDelay * 2);
+                }
                 using var wake = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 if (tasks.Count > 0) wake.CancelAfter(TimeSpan.FromSeconds(3));
+                else if (pending.Length > 0)
+                    wake.CancelAfter(TimeSpan.FromSeconds(Math.Clamp((nextCheck - DateTimeOffset.UtcNow).TotalSeconds,1,900)));
                 try { await _wake.Reader.ReadAsync(wake.Token); }
                 catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
             }
@@ -187,7 +235,9 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
             lock (_gate)
             {
                 var slots = Math.Clamp(host.ParallelDownloads, 1, 4) - _active.Count;
-                foreach (var item in catalog.Jobs().Where(j => !_active.ContainsKey(j.Id) &&
+                var jobs = catalog.Jobs();
+                pending = jobs.Where(j => j.State == "IndexPending" && j.Step == 6 && !_active.ContainsKey(j.Id)).ToArray();
+                foreach (var item in jobs.Where(j => !_active.ContainsKey(j.Id) &&
                     j.State is "Queued" or "Indexing" or "Finalizing").Take(slots))
                 {
                     var job = item;
@@ -219,7 +269,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var previousMs = job.ActiveMs;
         var started = job.Started ?? DateTimeOffset.UtcNow;
-        var skipVerification = host.SkipDownloadVerification;
+        var verify = host.VerifyDownloadSha256;
         long stepStart = 0;
         ProgressEstimate estimate = new();
         bool prefix = false;
@@ -227,7 +277,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         void Save(DownloadJob next, long speed = 0, bool progressOnly = false)
         {
             var elapsed = clock.ElapsedMilliseconds;
-            var readingPrefix = next.Step == 2 && next.Hashed < next.Bytes;
+            var readingPrefix = verify && next.Step == 2 && next.Hashed < next.Bytes;
             if (prefix != readingPrefix) estimate = new();
             prefix = readingPrefix;
             long? remaining = null;
@@ -267,6 +317,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         {
             if (job.State == "Running")
             {
+                job = job with { VerificationSkipped = !verify, Digest = verify ? job.Digest : null };
                 Step(1, "Freigabe, Ziel und Speicher prüfen");
                 var (source, paths, film) = Resolve(job);
                 if (job.Destination == null)
@@ -282,20 +333,21 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
                 DownloadPaths.CheckSpace(paths.Root, 0);
                 using var client = clients.CreateClient("NetzkinoView.Transfer");
-                string hash;
+                string? hash;
                 for (int attempt = 0; ; attempt++)
                 {
                     token.ThrowIfCancellationRequested();
                     if (Resolve(job).Paths != paths) throw new InvalidOperationException();
                     try
                     {
-                        Step(2, attempt == 0 ? "Download und SHA-256" : $"Download und SHA-256 · Versuch {attempt + 1}");
+                        var label = verify ? "Download und SHA-256" : "Download";
+                        Step(2, attempt == 0 ? label : $"{label} · Versuch {attempt + 1}");
                         hash = await MediaTransfer.CopyAsync(client, source, paths, job, (next, speed) =>
                         {
-                            Save(next, speed, progressOnly: speed > 0 || next.Hashed < next.Bytes);
+                            Save(next, speed, progressOnly: speed > 0 || (verify && next.Hashed < next.Bytes));
                             if (DownloadPolicy.Blocked(film, host.Country, DateTimeOffset.UtcNow, grants) != null)
                                 throw new InvalidOperationException();
-                        }, token, Math.Clamp(host.LimitKiB, 0, 1000000));
+                        }, token, Math.Clamp(host.LimitKiB, 0, 1000000), verify);
                         break;
                     }
                     catch (Exception e) when (attempt < 2 && !token.IsCancellationRequested &&
@@ -309,7 +361,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     job = job with { ChecksumMismatch = true };
                     throw new InvalidDataException();
                 }
-                Save(job with { Digest = hash });
+                if (verify) Save(job with { Digest = hash });
                 Step(3, "Medienprüfung");
                 var header = new byte[12];
                 await using (var file = File.OpenRead(paths.Part))
@@ -322,11 +374,10 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     throw new InvalidDataException();
                 var quality = await host.ValidateAsync(paths.Part, token);
                 Save((job with { Quality = quality }).Record("Medienprüfung bestanden"));
-                if (skipVerification)
+                if (!verify)
                 {
                     paths.CheckStage();
                     if (new FileInfo(paths.Part).Length != job.Total) throw new InvalidDataException();
-                    job = job with { VerificationSkipped = true };
                     Step(4, "Dateivergleich laut Einstellung übersprungen");
                 }
                 else if (await Verify(paths.Part) != hash)
@@ -334,7 +385,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     job = job with { ChecksumMismatch = true };
                     throw new InvalidDataException();
                 }
-                Step(5, skipVerification ? "Datei ablegen" : "Prüfsumme bestätigt, Datei ablegen");
+                Step(5, verify ? "Prüfsumme bestätigt, Datei ablegen" : "Datei ablegen");
                 if (Resolve(job).Paths != paths) throw new InvalidOperationException();
                 paths.CheckStage();
                 lock (_gate)
@@ -346,16 +397,25 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 Directory.Move(paths.Stage, paths.Folder);
                 Save(job with { State = "Indexing" });
             }
+            else if (job.State == "Indexing" && job.Step == 6)
+            {
+                // Only the library acknowledgement is missing. Never repeat the media transfer or hash.
+                PublishedPath(job);
+            }
             else
             {
                 // A restart or scan retry can only validate an existing file, never re-download it.
-                var target = Target(job.Target);
-                if (!host.IsAdmin(job.Owner) || job.Destination == null ||
-                    !DownloadPaths.Inside(target.Root, job.Destination)) throw new InvalidOperationException();
-                DownloadPaths.CheckLinks(Path.GetDirectoryName(job.Destination)!);
-                var file = new FileInfo(job.Destination);
-                if (!file.Exists || file.LinkTarget != null || file.Length != job.Total ||
-                    await Verify(job.Destination) != job.Digest) throw new InvalidDataException();
+                var destination = PublishedPath(job);
+                if (verify && job.Digest != null)
+                {
+                    job = job with { VerificationSkipped = false };
+                    if (await Verify(destination) != job.Digest) throw new InvalidDataException();
+                }
+                else
+                {
+                    Step(3, "Medienprüfung vor erneutem Bibliotheksscan");
+                    await host.ValidateAsync(destination, token);
+                }
                 Save(job with { State = "Indexing" });
             }
             Step(6, "Jellyfin-Bibliothek aktualisieren");
@@ -378,7 +438,8 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 var message = state switch
                 {
                     "Review" => "Ablage manuell prüfen.",
-                    "IndexPending" => "Bibliotheksaufnahme ausstehend.",
+                    "IndexPending" when ex is InvalidDataException or InvalidOperationException => "Datei, Ziel oder Berechtigung prüfen.",
+                    "IndexPending" => "Jellyfin hat die Aufnahme noch nicht bestätigt.",
                     "Failed" when ex is InvalidOperationException => "Freigabe, Nutzer oder Ziel geändert.",
                     "Failed" when job.Step == 3 => "Medienprüfung fehlgeschlagen. MP4, Bild und Ton prüfen.",
                     "Failed" when job.ChecksumMismatch => "SHA-256 stimmt nicht überein. Auftrag abbrechen und neu starten.",
