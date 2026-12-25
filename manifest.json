@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.8.1.0",
+        "changelog": "SHA-256-Dateivergleich ist auch nach dem Update standardmäßig aus. Ausstehende Bibliotheksaufnahmen werden automatisch nachgeprüft. Schritt 6 lässt sich ohne erneuten Download neu starten. Abgeschlossene Aufträge stehen im einklappbaren Verlauf.",
+        "timestamp": "2026-12-25T22:12:59Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.8.1/NetzkinoView-0.8.1.zip",
+        "checksum": "0f5baaa11169407d1c910a48201d5458",
+        "targetAbi": "12.4.0.0"
+      },
+      {
         "version": "0.8.0.0",
         "changelog": "Merkliste, optionale einmalige Download-Abos per IMDb-ID, Favoriten, Kategorienamen und Seitennavigation über und unter den Filmen. Geschwindigkeiten in Mbit/s, weniger Datenbankzugriffe und optionaler Schonbetrieb. Datenbanksicherung vor der Migration.",
         "timestamp": "2026-12-25T21:48:27Z",
