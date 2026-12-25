@@ -22,7 +22,9 @@ const path = require('node:path');
         let config = { Country:'DE', ExpiryDays:30, EnableImdb:false };
         let state = 'Idle';
         window.ApiClient = {
-          ajax: async ({url}) => {
+          ajax: async ({url,data}) => {
+            if (url.endsWith('/ImportLink') && JSON.parse(data) === 'https://www.netzkino.de/details/ice-storm')
+              return {Id:1,Title:'Ice Storm',Genres:[],Stars:[],Offers:[]};
             if (url.includes('/Downloads/')) {
               if (url.endsWith('/Film/2')) job = {Id:'job',Title:'Film 1',State:'Running',Bytes:1048576,
                 Total:10485760,Speed:1048576,Seconds:9};
@@ -47,7 +49,7 @@ const path = require('node:path');
           updatePluginConfiguration: async (_, settings) => { config = settings; },
           getJSON: async url => {
             if (url.endsWith('Downloads/Targets')) return [{Key:'test',Label:'Filme'}];
-            if (url.includes('Downloads/Eligibility/')) return {Allowed:url.endsWith('/2'),Reason:'Keine bestätigte Freigabe.'};
+            if (url.includes('Downloads/Eligibility/')) return {Allowed:config.ConfirmDownloadRights && url.endsWith('/2'),Reason:'Keine bestätigte Freigabe.'};
             if (url.endsWith('Downloads')) return job ? [job] : [];
             if (url.endsWith('Library')) return {Running:false,Data:library};
             if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
@@ -82,6 +84,8 @@ const path = require('node:path');
       assert.equal(await p.locator('#nkImdbPanel').isVisible(),false);
       await p.click('#nkAdmin summary');
       await p.selectOption('#nkTarget','test');
+      assert.equal(await p.isChecked('#nkConfirmDownloadRights'),false);
+      await p.check('#nkConfirmDownloadRights');
       await p.check('#nkEnableImdb');
       await p.click('#nkSettings button');
       await cards.first().getByText(/7,8.*12\.345 Stimmen/).waitFor();
@@ -120,6 +124,10 @@ const path = require('node:path');
       await p.waitForFunction(() => document.querySelector('#nkCount').textContent.startsWith('1 Film'));
       await p.fill('[name=search]', 'xyz');
       await p.getByText(/Keine Treffer/).waitFor();
+      await p.fill('#nkLink','https://www.netzkino.de/details/ice-storm');
+      await p.click('#nkAddLink');
+      await p.locator('#nkDetail #nkHeading').getByText('Ice Storm').or(p.getByRole('heading',{name:'Ice Storm'})).first().waitFor();
+      await p.keyboard.press('Escape');
       await p.click('button[type=reset]');
       await p.waitForFunction(() => document.querySelectorAll('#nkGrid button').length===24);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

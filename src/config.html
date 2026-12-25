@@ -53,8 +53,7 @@
     <p class="nk-muted" id="nkLibrary" role="status"></p>
     <details id="nkQueue">
       <summary>Downloads</summary>
-      <p class="nk-muted">Nur einzeln freigegebene, ungeschützte Filme können dauerhaft gespeichert werden.
-        Für Netzkino liegt derzeit keine bestätigte Freigabe vor.</p>
+      <p class="nk-muted">Einzelne Downloads startest du in den Filmdetails. Ziel und Freigabe findest du unter „Import, IMDb und Einstellungen“.</p>
       <div id="nkJobs"></div>
     </details>
     <details id="nkAdmin">
@@ -64,6 +63,9 @@
     <form id="nkSettings">
       <label for="nkTarget">Zielbibliothek für freigegebene Downloads</label>
       <select id="nkTarget" disabled><option value="">Kein Ziel gewählt</option></select>
+      <label><input id="nkConfirmDownloadRights" type="checkbox" aria-describedby="nkRightsHint"> Manuelle Downloads auf eigene Verantwortung aktivieren</label>
+      <p id="nkRightsHint" class="nk-muted">Diese Einstellung gilt für alle Administratoren. Ich prüfe vor jedem Download, ob ich den Film dauerhaft speichern darf.
+        Das Plugin prüft anhand des Katalogs, ob der Film DRM-frei, kostenlos und im eingestellten Land aktuell lizenziert ist. Das allein bestätigt keine Speichererlaubnis.</p>
       <div class="inputContainer">
         <label for="nkCountry">Ländercode</label>
         <input is="emby-input" id="nkCountry" required pattern="[a-zA-Z]{2}" maxlength="2" />
@@ -95,6 +97,12 @@
       <small>Information courtesy of IMDb (https://www.imdb.com). Used with permission.</small>
     </div>
     <p id="nkMessage" role="status"></p>
+    <form id="nkDirect" class="nk-bar">
+      <input id="nkLink" style="flex:1 1 270px" type="url" required maxlength="1024"
+        placeholder="https://www.netzkino.de/details/ice-storm" aria-label="Netzkino-Filmlink">
+      <button id="nkAddLink" type="submit">Film per Link importieren</button>
+      <span id="nkLinkStatus" role="status"></span>
+    </form>
     <form id="nkFilters" class="nk-controls">
       <div class="nk-bar">
         <input style="flex:1 1 270px" type="search" name="search" maxlength="120" placeholder="Titel, Schauspieler, Regie oder IMDb-ID" aria-label="Filme suchen">
@@ -252,7 +260,7 @@
             el('Queue').scrollIntoView();
           } catch { status.textContent = 'Auftrag abgelehnt. Ziel, Freigabe und vorhandene Aufträge prüfen.'; }
         };
-        status.replaceChildren(start);
+        status.replaceChildren(node('span','Lade den Film nur herunter, wenn du ihn dauerhaft speichern darfst. '), start);
       } catch { status.textContent = 'Speicherfreigabe nicht prüfbar.'; }
     }
     function show(f) {
@@ -334,6 +342,23 @@
       clearTimeout(timer);
       timer = setTimeout(() => browse(),250);
     }
+    el('Direct').onsubmit = async event => {
+      event.preventDefault();
+      const status = el('LinkStatus');
+      el('AddLink').disabled = true;
+      status.textContent = 'Filmdaten werden geladen …';
+      try {
+        const film = await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/ImportLink'),
+          dataType:'json',contentType:'application/json',data:JSON.stringify(el('Link').value.trim())});
+        status.textContent = film.Title + ' ist im Katalog.';
+        show(film);
+        await refresh().catch(() => msg('Katalog bitte neu laden.'));
+      } catch (error) {
+        status.textContent = ({400:'Bitte einen HTTPS-Link zu netzkino.de/details/… einsetzen.',
+          404:'Film nicht gefunden.',409:'Ein Import läuft bereits.',504:'Zeitüberschreitung bei Netzkino.'})[error.status]
+          || 'Keine gültigen Filmdaten erhalten. Link prüfen oder später erneut versuchen.';
+      } finally { el('AddLink').disabled = false; }
+    };
     filters.oninput = schedule;
     filters.onreset = schedule;
     filters.onsubmit = e => { e.preventDefault(); browse(); };
@@ -505,6 +530,7 @@
           target.value = c.DownloadTarget || '';
           target.disabled = false;
         }).catch(() => { target.replaceChildren(new Option('Ziele nicht verfügbar','')); });
+        el('ConfirmDownloadRights').checked = c.ConfirmDownloadRights === true;
         setImdb(c.EnableImdb);
         await refresh();
       } catch { msg('Konfiguration oder Datenbank nicht verfügbar. Serverprotokoll prüfen.'); }
@@ -517,6 +543,7 @@
         c.ExpiryDays = Number(el('Days').value);
         if (!el('Target').disabled) c.DownloadTarget = el('Target').value;
         c.EnableImdb = el('EnableImdb').checked;
+        c.ConfirmDownloadRights = el('ConfirmDownloadRights').checked;
         await ApiClient.updatePluginConfiguration(guid, c);
         if (imdbEnabled && !c.EnableImdb) await imdbAction(true);
         setImdb(c.EnableImdb);

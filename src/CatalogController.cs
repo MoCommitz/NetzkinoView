@@ -49,6 +49,29 @@ public sealed class CatalogController(Catalog catalog, ILogger<CatalogController
         return Ok(catalog.Status(config.Country, config.ExpiryDays, DateTimeOffset.UtcNow));
     }
 
+    [HttpPost("ImportLink")]
+    [RequestSizeLimit(4096)]
+    public async Task<IActionResult> ImportLink([FromBody] string link, [FromServices] NetzkinoClient client,
+        CancellationToken token)
+    {
+        if (!catalog.Ready) return StatusCode(503);
+        try
+        {
+            var post = await client.ReadMovieAsync(link.Trim(), token);
+            var film = Film.Parse(post);
+            using var input = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new[] { post }));
+            await catalog.ImportAsync(input, token);
+            return Ok(catalog.Browse(new BrowseQuery { FilmId = film.Id }, Plugin.Instance.Configuration,
+                DateTimeOffset.UtcNow, token).Items.Single());
+        }
+        catch (ArgumentException) { return BadRequest(); }
+        catch (ImportBusyException) { return Conflict(); }
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { return NotFound(); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return StatusCode(504); }
+        catch (Exception e) when (e is HttpRequestException or JsonException or InvalidDataException)
+        { return StatusCode(502); }
+    }
+
     [HttpPost("Import")]
     [Consumes("application/json")]
     [RequestSizeLimit(32 * 1024 * 1024)]

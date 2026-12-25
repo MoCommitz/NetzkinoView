@@ -39,13 +39,41 @@ public sealed class SyncTests : IDisposable
     private sealed class FakeHttp : HttpMessageHandler, IHttpClientFactory
     {
         public int Calls;
+        public string ExpectedPrefix = NetzkinoClient.BaseUrl;
         public Func<HttpRequestMessage, int, HttpResponseMessage> Respond = (_, _) => Batch(1);
         public HttpClient CreateClient(string name) => new(this, false);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.StartsWith(NetzkinoClient.BaseUrl, request.RequestUri!.AbsoluteUri);
+            Assert.StartsWith(ExpectedPrefix, request.RequestUri!.AbsoluteUri);
             return Task.FromResult(Respond(request, ++Calls));
         }
+    }
+
+    [Fact]
+    public async Task DirectLinkImportsWithoutCategoryAndIgnoresTracking()
+    {
+        _http.ExpectedPrefix = "https://api.netzkino.de.simplecache.net/capi-2.0a/movies/ice-storm.json?d=www&l=de-DE";
+        _http.Respond = (request, _) => {
+            Assert.Equal(_http.ExpectedPrefix, request.RequestUri!.AbsoluteUri);
+            return Json("""{"id":1005480,"slug":"ice-storm","title":"Ice Storm"}""");
+        };
+        var movie = await _client.ReadMovieAsync("https://www.netzkino.de/details/ice-storm/?utm=test", default);
+        using var input = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new[] { movie }));
+        await _db.ImportAsync(input, default);
+        Assert.Single(_db.Browse(new BrowseQuery { FilmId = 1005480 }, new(), DateTimeOffset.UtcNow).Items);
+        Assert.Empty(_db.Browse(new BrowseQuery { FilmId = 1 }, new(), DateTimeOffset.UtcNow).Items);
+        _http.Respond = (_, _) => Json("""{"slug":"other"}""");
+        await Assert.ThrowsAsync<InvalidDataException>(() => _client.ReadMovieAsync("https://netzkino.de/details/ice-storm", default));
+    }
+
+    [Theory]
+    [InlineData("https://netzkino.de.example.org/details/film")]
+    [InlineData("http://netzkino.de/details/film")]
+    [InlineData("https://netzkino.de/details/..%2fother")]
+    public async Task RejectsInvalidLinksBeforeRequest(string link)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => _client.ReadMovieAsync(link, default));
+        Assert.Equal(0, _http.Calls);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };

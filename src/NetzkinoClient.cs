@@ -23,8 +23,31 @@ public sealed class NetzkinoClient(IHttpClientFactory factory, TimeProvider cloc
     private DateTimeOffset _next;
     public void Dispose() => _cache.Dispose();
 
-    // Called sequentially by the single sync coordinator.
+    public async Task<JsonElement> ReadMovieAsync(string link, CancellationToken token)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(link,
+            @"\Ahttps://(?:www\.)?netzkino\.de/details/([a-zA-Z0-9_-]{1,200})/?(?:[?#]\S*)?\z");
+        if (!match.Success) throw new ArgumentException("Ungültiger Filmlink.");
+        var slug = match.Groups[1].Value;
+        var url = new Uri(new Uri(BaseUrl), $"../movies/{slug}.json?d=www&l=de-DE");
+        using var doc = JsonDocument.Parse(await Fetch(url.AbsoluteUri, token));
+        var post = doc.RootElement;
+        if (post.ValueKind != JsonValueKind.Object || !post.TryGetProperty("slug", out var value)
+            || value.ValueKind != JsonValueKind.String || value.GetString() != slug)
+            throw new InvalidDataException();
+        return post.Clone();
+    }
+
+    // Share rate limits and Retry-After between category sync and individual imports.
+    private readonly SemaphoreSlim _requests = new(1, 1);
     private async Task<byte[]> Fetch(string url, CancellationToken token)
+    {
+        await _requests.WaitAsync(token);
+        try { return await FetchCore(url, token); }
+        finally { _requests.Release(); }
+    }
+
+    private async Task<byte[]> FetchCore(string url, CancellationToken token)
     {
         _cache.TryGetValue<Cached>(url, out var cached);
         using var client = factory.CreateClient("NetzkinoView.Capi");

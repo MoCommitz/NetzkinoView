@@ -14,6 +14,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
 {
     public bool EnableImdb { get; set; }
     public string DownloadTarget { get; set; } = "";
+    public bool ConfirmDownloadRights { get; set; }
     private string _country = "DE";
     private int _expiryDays = 30;
 
@@ -63,7 +64,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton(_ => new Catalog(Plugin.Instance.DataFolderPath));
         services.AddHostedService<DatabaseStartup>();
-        services.AddSingleton<IDownloadGrants, NetzkinoGrants>();
+        services.AddSingleton<IDownloadGrants>(_ => new NetzkinoGrants(() => Plugin.Instance.Configuration.ConfirmDownloadRights));
         services.AddSingleton<IDownloadHost, JellyfinDownloadHost>();
         services.AddSingleton<DownloadQueue>();
         services.AddHostedService(sp => sp.GetRequiredService<DownloadQueue>());

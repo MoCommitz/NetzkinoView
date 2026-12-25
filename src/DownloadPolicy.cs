@@ -12,18 +12,15 @@ using MediaBrowser.Model.MediaInfo;
 
 namespace Jellyfin.Plugin.NetzkinoView;
 
-// Only an independently verified provider can bind permanent storage rights
-// to this exact title, object, country and time. No client-supplied grants.
+// Storage confirmation is separate from the mandatory catalog checks.
 public interface IDownloadGrants
 {
     bool AllowsStorage(Film film, string country, DateTimeOffset now);
 }
 
-public sealed class NetzkinoGrants : IDownloadGrants
+public sealed class NetzkinoGrants(Func<bool> confirmed) : IDownloadGrants
 {
-    // Netzkino offers time-limited offline viewing. Neither catalog flags nor
-    // accessible files establish permission for a permanent library copy.
-    public bool AllowsStorage(Film film, string country, DateTimeOffset now) => false;
+    public bool AllowsStorage(Film film, string country, DateTimeOffset now) => confirmed();
 }
 
 public sealed record DownloadTarget(string Key, string Label, string Root);
@@ -161,7 +158,7 @@ public static class DownloadPolicy
         var now = time.ToUnixTimeMilliseconds();
         if (film.Start == null || film.End == null || now < film.Start || now > film.End) return "Lizenz nicht gültig.";
         if (string.IsNullOrWhiteSpace(film.Streaming)) return "Keine Datei.";
-        if (!grants.AllowsStorage(film, country, time)) return "Keine bestätigte Freigabe zur dauerhaften Speicherung.";
+        if (!grants.AllowsStorage(film, country, time)) return "Manuelle Downloads sind in den Einstellungen deaktiviert.";
         return null;
     }
 

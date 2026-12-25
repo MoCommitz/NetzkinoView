@@ -6,6 +6,7 @@ namespace Jellyfin.Plugin.NetzkinoView;
 
 public sealed class BrowseQuery
 {
+    public long? FilmId { get; set; }
     [MaxLength(120)] public string? Search { get; set; }
     [MaxLength(60)] public string? Genre { get; set; }
     [Range(1800, 2200)] public int? FromYear { get; set; }
@@ -80,6 +81,7 @@ public sealed partial class Catalog
                 FROM films LEFT JOIN imdb_titles ON imdb_titles.tconst=films.imdb AND $enabled
                 {MatchJoin}
                 WHERE ($search='' OR nk_matches(title,director,stars,imdb))
+                  AND ($filmId IS NULL OR films.id=$filmId)
                   AND ($library IS NULL OR ($library='hide' AND match_kind IS NOT 'exact')
                     OR ($library='possible' AND match_kind='ambiguous')
                     OR coalesce(match_kind,'unchecked')=$library)
@@ -103,6 +105,7 @@ public sealed partial class Catalog
         Set("now", now.ToUnixTimeMilliseconds());
         Set("until", now.AddDays(config.ExpiryDays).ToUnixTimeMilliseconds());
         Set("search", term);
+        Set("filmId", query.FilmId);
         Set("library", query.Library);
         Set("enabled", config.EnableImdb);
         Set("minRating", query.MinRating);

@@ -1,16 +1,16 @@
 # NetzkinoView
 
-Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming und die dauerhafte Übernahme von Netzkino-Filmen sind derzeit gesperrt.
+Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming ist nicht integriert. Manuelle Downloads sind standardmäßig deaktiviert.
 
-## Downloadverwaltung ab 0.6.0
+## Downloadverwaltung ab 0.6.1
 
-Die Verwaltung ist implementiert. **Aktuell ist kein Netzkino-Film für die dauerhafte Ablage freigeschaltet.** Die [offizielle App-Beschreibung](https://play.google.com/store/apps/details?id=de.netzkino.android.ics&hl=de) beschreibt zeitlich begrenzte Offline-Nutzung. Ein zugänglicher Stream, AVOD, ein Offline-Feld oder fehlendes DRM belegen keine dauerhafte Speichererlaubnis. Die Detailansicht nennt den Sperrgrund. Es gibt keinen Schalter, der eine fehlende Anbieterfreigabe ersetzt.
+Unter **Import, IMDb und Einstellungen** wählst du die Zielbibliothek, aktivierst **Manuelle Downloads auf eigene Verantwortung aktivieren** und speicherst. Die Option gilt serverweit für alle Administratoren. Prüfe für jeden Film selbst, ob du ihn dauerhaft speichern darfst. Das Plugin prüft anhand des Katalogs auf ausdrücklich deaktiviertes DRM, ein kostenloses Angebot (AVOD), Land und Lizenzzeitraum. Diese Angaben belegen keine dauerhafte Speichererlaubnis. Beim Deaktivieren scheitern wartende Aufträge vor dem Start und laufende Übertragungen beim nächsten Fortschrittsabgleich.
 
 In den Einstellungen kannst du eine lokale Jellyfin-Filmbibliothek als Ziel auswählen. Das erteilt keine Speicherberechtigung. Der übergeordnete Ordner muss beschreibbar sein und außerhalb der Bibliotheken liegen. Der Arbeitsordner und das Ziel müssen auf demselben Dateisystem liegen. Verwende nur vertrauenswürdige Ordner ohne symbolische Links. Das Plugin verlangt zusätzlich zur verbleibenden Dateigröße mindestens 512 MiB freien Speicher.
 
 Für eine freigegebene Quelle lassen sich Aufträge einzeln über die Filmdetails starten und unter **Downloads** pausieren, fortsetzen oder abbrechen. Bei geänderter Objektkennung oder fehlender Range-Unterstützung bleibt eine unterbrochene Datei gesperrt. Abbrechen verwirft den temporären Teil. Ein bestehender Filmordner wird nie überschrieben. Nach einem Indexierungsfehler ist ein separater erneuter Scan möglich. Bei „Prüfung erforderlich“ zuerst Ziel und Arbeitsordner kontrollieren. Das Abschließen der Prüfung löscht keine Medien.
 
-Vor der Migration von 0.5.0 sichert das Plugin die Katalogdatenbank als `netzkinoview-v4.backup.db`. Die Tests verwenden simulierte Antworten und eine nur im Testprojekt vorhandene Freigabe. Optional kann `NETZKINOVIEW_FIXTURE` auf eine kleine selbst erstellte MP4-Testdatei verweisen.
+Vor der Migration von 0.5.0 sichert das Plugin die Katalogdatenbank als `netzkinoview-v4.backup.db`. Die Tests verwenden simulierte Antworten und lokale Testkonfigurationen. Optional kann `NETZKINOVIEW_FIXTURE` auf eine kleine selbst erstellte MP4-Testdatei verweisen.
 
 ## Seitenleiste und Bibliotheksabgleich ab 0.5.0
 

@@ -34,7 +34,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
             ?? (string.IsNullOrEmpty(host.Selected) ? "Zielbibliothek auswählen." : null);
     }
 
-    private (Uri Source, DownloadPaths Paths) Resolve(DownloadJob job)
+    private (Uri Source, DownloadPaths Paths, Film Film) Resolve(DownloadJob job)
     {
         if (!host.IsAdmin(job.Owner) || host.Selected != job.Target) throw new InvalidOperationException();
         var film = catalog.DownloadFilm(job.FilmId) ?? throw new InvalidOperationException();
@@ -45,7 +45,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         DownloadPaths.CheckLinks(paths.Folder);
         DownloadPaths.CheckLinks(paths.Stage);
         if (Path.Exists(paths.Folder) || !Directory.Exists(paths.Root)) throw new IOException();
-        return (DownloadPolicy.Source(film.Streaming!), paths);
+        return (DownloadPolicy.Source(film.Streaming!), paths, film);
     }
 
     public Guid Enqueue(long id, Guid owner)
@@ -186,7 +186,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         {
             if (job.State == "Running")
             {
-                var (source, paths) = Resolve(job);
+                var (source, paths, film) = Resolve(job);
                 if (job.Destination == null)
                 {
                     if (Path.Exists(paths.Stage)) throw new IOException();
@@ -206,7 +206,12 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     if (Resolve(job).Paths != paths) throw new InvalidOperationException();
                     try
                     {
-                        await MediaTransfer.CopyAsync(client, source, paths, job, Save, token);
+                        await MediaTransfer.CopyAsync(client, source, paths, job, (next, speed) =>
+                        {
+                            Save(next, speed);
+                            if (DownloadPolicy.Blocked(film, host.Country, DateTimeOffset.UtcNow, grants) != null)
+                                throw new InvalidOperationException();
+                        }, token);
                         break;
                     }
                     catch (Exception e) when (attempt < 2 && !token.IsCancellationRequested &&

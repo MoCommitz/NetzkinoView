@@ -100,14 +100,18 @@ public sealed class DownloadTests : IDisposable
     public async Task DeniedByDefaultEvenWithAvodOfflineAndNoDrm()
     {
         await Import();
-        using var queue = Queue(new NetzkinoGrants());
+        var config = new PluginConfiguration();
+        var grants = new NetzkinoGrants(() => config.ConfirmDownloadRights);
+        using var queue = Queue(grants);
         Assert.Equal(Policies.RequiresElevation, typeof(DownloadsController).GetCustomAttribute<AuthorizeAttribute>()!.Policy);
-        Assert.Contains("Freigabe", queue.Reason(7));
+        Assert.Contains("deaktiviert", queue.Reason(7));
         Assert.Throws<InvalidOperationException>(() => queue.Enqueue(7, _admin));
         Assert.Empty(_db.Jobs());
         Assert.Equal(0, _http.Calls);
         var film = _db.DownloadFilm(7)!;
-        bool Denied(Film f) => DownloadPolicy.Blocked(f,"DE",DateTimeOffset.UtcNow,new Allowed()) != null;
+        config.ConfirmDownloadRights = true;
+        bool Denied(Film f) => DownloadPolicy.Blocked(f,"DE",DateTimeOffset.UtcNow,grants) != null;
+        Assert.True(Denied(film with { Offers = ["avod", "plus-exclusive"] }));
         Assert.False(Denied(film));
         Assert.True(Denied(film with { Drm = true }));
         Assert.True(Denied(film with { Drm = null }));
@@ -115,6 +119,21 @@ public sealed class DownloadTests : IDisposable
         Assert.True(Denied(film with { Countries = ["AT"] }));
         Assert.True(Denied(film with { Start = null }));
         Assert.True(Denied(film with { End = 1 }));
+    }
+
+    [Fact]
+    public async Task RevokingConfirmationBlocksQueuedDownload()
+    {
+        await Import();
+        var config = new PluginConfiguration { ConfirmDownloadRights = true };
+        using var queue = Queue(new NetzkinoGrants(() => config.ConfirmDownloadRights));
+        Assert.Null(queue.Reason(7));
+        queue.Enqueue(7, _admin);
+        config.ConfirmDownloadRights = false;
+        await queue.StartAsync(default);
+        await Wait("Failed");
+        Assert.Equal(0, _http.Calls);
+        await queue.StopAsync(default);
     }
 
     [Theory]
