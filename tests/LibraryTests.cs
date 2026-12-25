@@ -100,7 +100,7 @@ public sealed class LibraryTests : IDisposable
         {
             db.Open();
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "DROP TABLE library_matches; DROP TABLE library_status; PRAGMA user_version=3";
+            cmd.CommandText = "DROP TABLE downloads; DROP TABLE library_matches; DROP TABLE library_status; PRAGMA user_version=3";
             cmd.ExecuteNonQuery();
         }
         _db.Initialize();

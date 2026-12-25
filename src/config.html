@@ -30,6 +30,10 @@
       #nkInfo h2{margin-top:0}
       #nkAdmin{max-width:620px;margin:1em 0}
       #nkAdmin summary{cursor:pointer;padding:.8em 0}
+      #nkQueue summary{cursor:pointer;padding:.8em 0;font-weight:600}
+      #nkJobs article{padding:.9em 0;border-top:1px solid #8797ab44;overflow-wrap:anywhere}
+      #nkJobs progress{width:100%;accent-color:#28b9db}
+      #nkTarget{display:block;width:100%;margin:.5em 0 1em;padding:.6em}
       #netzkinoConfig .nk-score{display:block;color:#ffcc55;font-size:.92em;margin:.4em 0;font-weight:600}
       #netzkinoConfig .nk-match{position:absolute;top:.6em;left:.6em;padding:.35em .6em;border-radius:.4em;background:#065548f2;color:#fff;font-size:.78em;font-weight:650}
       #netzkinoConfig .nk-unsure{background:#533c15f5;color:#ffdfa7}
@@ -47,11 +51,19 @@
     </div>
     <div class="nk-muted" id="nkSyncDetails"></div>
     <p class="nk-muted" id="nkLibrary" role="status"></p>
+    <details id="nkQueue">
+      <summary>Downloads</summary>
+      <p class="nk-muted">Nur einzeln freigegebene, ungeschützte Filme können dauerhaft gespeichert werden.
+        Für Netzkino liegt derzeit keine bestätigte Freigabe vor.</p>
+      <div id="nkJobs"></div>
+    </details>
     <details id="nkAdmin">
       <summary>Import, IMDb und Einstellungen</summary>
       <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
         Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
     <form id="nkSettings">
+      <label for="nkTarget">Zielbibliothek für freigegebene Downloads</label>
+      <select id="nkTarget" disabled><option value="">Kein Ziel gewählt</option></select>
       <div class="inputContainer">
         <label for="nkCountry">Ländercode</label>
         <input is="emby-input" id="nkCountry" required pattern="[a-zA-Z]{2}" maxlength="2" />
@@ -175,6 +187,74 @@
       const rating = f.Rating == null ? 'IMDb –' : '★ ' + f.Rating.toFixed(1).replace('.', ',') + ' / 10';
       return rating + (f.Votes == null ? '' : ' · ' + f.Votes.toLocaleString('de-DE') + ' Stimmen');
     }
+    let downloadTimer, listRequest = 0;
+    const jobLabels = {Queued:'Wartet',Running:'Übertragung',Paused:'Pausiert',Failed:'Fehlgeschlagen',
+      Cancelled:'Abgebrochen',Done:'Abgeschlossen',Finalizing:'Datei wird abgelegt',Review:'Prüfung erforderlich',
+      Indexing:'Bibliothek wird aktualisiert',IndexPending:'Aufnahme ausstehend'};
+    const mib = n => (n / 1048576).toLocaleString('de-DE',{maximumFractionDigits:1}) + ' MiB';
+    const jobPost = path => ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Downloads/' + path)});
+    function renderJob(job) {
+      const box = node('article');
+      box.append(node('strong',job.Title + ' · ' + jobLabels[job.State]));
+      const bar = node('progress');
+      bar.setAttribute('aria-label','Übertragene Daten');
+      if (job.Total) { bar.max = job.Total; bar.value = job.Bytes; }
+      if (job.Total || job.State === 'Running') box.append(bar);
+      box.append(node('div',[mib(job.Bytes),job.Total ? 'von ' + mib(job.Total) : '',
+        job.Speed ? mib(job.Speed) + '/s' : '', job.Seconds != null ? 'noch ca. ' + Math.ceil(job.Seconds/60) + ' min' : '',
+        job.Message].filter(Boolean).join(' · '),'nk-muted'));
+      function action(name, label) {
+        const button = node('button',label,'nk-action');
+        button.type = 'button';
+        button.onclick = async () => {
+          button.disabled = true;
+          try { await jobPost(job.Id + '/' + name); msg(''); }
+          catch { msg('Aktion nicht möglich. Berechtigung und Auftragsstatus prüfen.'); }
+          await jobs();
+        };
+        box.append(button);
+      }
+      if (['Queued','Running'].includes(job.State)) action('pause','Pausieren');
+      if (['Paused','Failed'].includes(job.State)) action('resume','Fortsetzen');
+      if (['Queued','Running','Paused','Failed'].includes(job.State)) action('cancel','Abbrechen');
+      if (job.State === 'IndexPending') action('index','Indexierung wiederholen');
+      if (job.State === 'Review') action('cancel','Prüfung abschließen');
+      return box;
+    }
+    async function jobs() {
+      clearTimeout(downloadTimer);
+      const version = ++listRequest;
+      if (!visible || !el('Queue').open) return;
+      try {
+        const rows = await api('Downloads');
+        if (version !== listRequest) return;
+        if (rows.length) el('Jobs').replaceChildren(...rows.map(renderJob));
+        else el('Jobs').textContent = 'Keine Aufträge.';
+      } catch { if (version === listRequest) el('Jobs').textContent = 'Status nicht verfügbar.'; }
+      if (version === listRequest && visible && el('Queue').open) downloadTimer = setTimeout(jobs, 2500);
+    }
+    el('Queue').ontoggle = jobs;
+    async function eligibility(f, info) {
+      const status = node('p','Speicherfreigabe wird geprüft …','nk-muted');
+      info.append(status);
+      try {
+        const check = await api('Downloads/Eligibility/' + f.Id);
+        if (!check.Allowed) { status.textContent = check.Reason || 'Download nicht freigegeben.'; return; }
+        const start = node('button','In Zielbibliothek herunterladen','nk-action');
+        start.type = 'button';
+        start.onclick = async () => {
+          start.disabled = true;
+          try {
+            await jobPost('Film/' + f.Id);
+            el('Detail').close();
+            el('Queue').open = true;
+            jobs();
+            el('Queue').scrollIntoView();
+          } catch { status.textContent = 'Auftrag abgelehnt. Ziel, Freigabe und vorhandene Aufträge prüfen.'; }
+        };
+        status.replaceChildren(start);
+      } catch { status.textContent = 'Speicherfreigabe nicht prüfbar.'; }
+    }
     function show(f) {
       const info = node('div');
       const heading = node('h2', f.Title);
@@ -196,6 +276,7 @@
         info.append(line);
       }
       el('Info').replaceChildren(poster(f,true),info);
+      eligibility(f,info);
       el('Detail').showModal();
     }
     function card(f) {
@@ -363,6 +444,8 @@
     el('Stop').onclick = () => syncAction(true);
     page.addEventListener('pagehide', () => {
       visible = false;
+      clearTimeout(downloadTimer);
+      listRequest++;
       clearTimeout(imdbPoll);
       imdbRequest++;
       pollId++;
@@ -407,11 +490,21 @@
     }
     page.addEventListener('pageshow', async () => {
       visible = true;
+      jobs();
       syncStatus();
       try {
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Country').value = c.Country;
         el('Days').value = c.ExpiryDays;
+        const target = el('Target');
+        target.disabled = true;
+        api('Downloads/Targets').then(targets => {
+          target.replaceChildren(new Option('Kein Ziel gewählt',''), ...targets.map(t => new Option(t.Label,t.Key)));
+          if (c.DownloadTarget && !targets.some(t => t.Key === c.DownloadTarget))
+            target.add(new Option('Bisheriges Ziel nicht verfügbar',c.DownloadTarget));
+          target.value = c.DownloadTarget || '';
+          target.disabled = false;
+        }).catch(() => { target.replaceChildren(new Option('Ziele nicht verfügbar','')); });
         setImdb(c.EnableImdb);
         await refresh();
       } catch { msg('Konfiguration oder Datenbank nicht verfügbar. Serverprotokoll prüfen.'); }
@@ -422,6 +515,7 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         c.Country = el('Country').value.toUpperCase();
         c.ExpiryDays = Number(el('Days').value);
+        if (!el('Target').disabled) c.DownloadTarget = el('Target').value;
         c.EnableImdb = el('EnableImdb').checked;
         await ApiClient.updatePluginConfiguration(guid, c);
         if (imdbEnabled && !c.EnableImdb) await imdbAction(true);

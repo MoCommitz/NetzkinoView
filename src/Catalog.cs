@@ -30,8 +30,8 @@ public sealed partial class Catalog(string directory)
         using var cmd = db.CreateCommand();
         cmd.CommandText = "PRAGMA user_version";
         var version = (long)cmd.ExecuteScalar()!;
-        if (version > 4) throw new InvalidDataException("Unbekannte Schemaversion.");
-        if (version is 1 or 2 or 3)
+        if (version > 5) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version is 1 or 2 or 3 or 4)
         {
             using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -92,6 +92,17 @@ public sealed partial class Catalog(string directory)
                 CREATE TABLE library_status(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                     completed TEXT NOT NULL, scanned INTEGER NOT NULL);
                 PRAGMA user_version=4;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        if (version < 5)
+        {
+            cmd.CommandText = """
+                CREATE TABLE downloads(id TEXT PRIMARY KEY, source TEXT NOT NULL, film INTEGER NOT NULL,
+                    target TEXT NOT NULL, state TEXT NOT NULL, payload TEXT NOT NULL);
+                CREATE UNIQUE INDEX active_download ON downloads(source,film,target)
+                    WHERE state NOT IN ('Done','Cancelled');
+                PRAGMA user_version=5;
                 """;
             cmd.ExecuteNonQuery();
         }

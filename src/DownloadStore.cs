@@ -1,0 +1,58 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace Jellyfin.Plugin.NetzkinoView;
+
+public sealed record DownloadJob(Guid Id, long FilmId, Guid Owner, string Target, string Title,
+    string Identity, string Created, string State = "Queued", long Bytes = 0, long? Total = null,
+    string? Tag = null, string? Message = null, string? Digest = null, string? Destination = null);
+
+public sealed partial class Catalog
+{
+    public Film? DownloadFilm(long id)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT raw FROM films WHERE id=$id AND misses=0";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteScalar() is string raw ? Film.Parse(JsonSerializer.Deserialize<JsonElement>(raw)) : null;
+    }
+
+    public List<DownloadJob> Jobs(bool history = false)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = history
+            ? "SELECT payload FROM downloads WHERE state IN ('Done','Cancelled') ORDER BY rowid DESC LIMIT 25"
+            : "SELECT payload FROM downloads WHERE state NOT IN ('Done','Cancelled') ORDER BY rowid";
+        using var rows = cmd.ExecuteReader();
+        var result = new List<DownloadJob>();
+        while (rows.Read()) result.Add(JsonSerializer.Deserialize<DownloadJob>(rows.GetString(0))!);
+        return result;
+    }
+
+    public void SaveJob(DownloadJob job, bool insert = false)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = insert
+            ? "INSERT INTO downloads VALUES($id,'netzkino',$film,$target,$state,$payload)"
+            : "UPDATE downloads SET state=$state,payload=$payload WHERE id=$id";
+        if (insert)
+        {
+            cmd.Parameters.AddWithValue("$film", job.FilmId);
+            cmd.Parameters.AddWithValue("$target", job.Target);
+        }
+        cmd.Parameters.AddWithValue("$id", job.Id.ToString("N"));
+        cmd.Parameters.AddWithValue("$state", job.State);
+        cmd.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(job));
+        try
+        {
+            if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException();
+        }
+        catch (SqliteException e) when (e.SqliteExtendedErrorCode == 2067)
+        {
+            throw new InvalidOperationException("Auftrag bereits vorhanden.");
+        }
+    }
+}

@@ -17,11 +17,21 @@ const path = require('node:path');
         const canvas = document.createElement('canvas');
         const image = canvas.toDataURL('image/jpeg').split(',')[1];
         let run = null;
+        let job = null;
         let library = {Completed:null,Exact:0,Possible:0,Unchecked:25,Scanned:0};
         let config = { Country:'DE', ExpiryDays:30, EnableImdb:false };
         let state = 'Idle';
         window.ApiClient = {
           ajax: async ({url}) => {
+            if (url.includes('/Downloads/')) {
+              if (url.endsWith('/Film/2')) job = {Id:'job',Title:'Film 1',State:'Running',Bytes:1048576,
+                Total:10485760,Speed:1048576,Seconds:9};
+              else if (url.endsWith('/pause')) job.State = 'Paused';
+              else if (url.endsWith('/resume')) job.State = 'Running';
+              else if (url.endsWith('/cancel')) job.State = 'Cancelled';
+              else throw new Error('Invalid download operation');
+              return;
+            }
             if (url.endsWith('Library')) {
               library = {Completed:'2026-12-25T10:00:00Z',Exact:1,Possible:1,Unchecked:0,Scanned:40};
               return library;
@@ -36,6 +46,9 @@ const path = require('node:path');
           getPluginConfiguration: async () => ({...config}),
           updatePluginConfiguration: async (_, settings) => { config = settings; },
           getJSON: async url => {
+            if (url.endsWith('Downloads/Targets')) return [{Key:'test',Label:'Filme'}];
+            if (url.includes('Downloads/Eligibility/')) return {Allowed:url.endsWith('/2'),Reason:'Keine bestätigte Freigabe.'};
+            if (url.endsWith('Downloads')) return job ? [job] : [];
             if (url.endsWith('Library')) return {Running:false,Data:library};
             if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
             if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
@@ -68,6 +81,7 @@ const path = require('node:path');
       await cards.nth(1).getByText('Titel + Jahr?').waitFor();
       assert.equal(await p.locator('#nkImdbPanel').isVisible(),false);
       await p.click('#nkAdmin summary');
+      await p.selectOption('#nkTarget','test');
       await p.check('#nkEnableImdb');
       await p.click('#nkSettings button');
       await cards.first().getByText(/7,8.*12\.345 Stimmen/).waitFor();
@@ -78,10 +92,19 @@ const path = require('node:path');
       await p.locator('#nkImdbStatus').getByText(/Abgebrochen/).waitFor();
       await cards.first().click();
       assert.ok(await p.locator('#nkDetail').isVisible());
-      assert.equal(await p.locator('#nkInfo p').textContent(),'<b>Text</b>');
+      assert.equal(await p.locator('#nkInfo p:not(.nk-muted)').textContent(),'<b>Text</b>');
       assert.match(await p.locator('#nkInfo').textContent(),/102 min/);
       assert.match(await p.locator('#nkInfo').textContent(),/gleiche IMDb-ID/);
+      await p.getByText('Keine bestätigte Freigabe.').waitFor();
+      assert.equal(await p.getByText('In Zielbibliothek herunterladen').count(),0);
       await p.keyboard.press('Escape');
+      await cards.nth(1).click();
+      await p.getByText('In Zielbibliothek herunterladen').click();
+      await p.locator('#nkJobs').getByText(/1 MiB\/s/).waitFor();
+      await p.getByText('Pausieren',{exact:true}).click();
+      await p.getByText('Fortsetzen',{exact:true}).click();
+      await p.locator('#nkJobs').getByText('Abbrechen',{exact:true}).click();
+      await p.locator('#nkJobs').getByText(/Abgebrochen/).waitFor();
       await p.click('#nkNext');
       await p.waitForFunction(() => document.querySelector('#nkPosition').textContent === '2 / 2');
       assert.equal(await cards.count(),1);

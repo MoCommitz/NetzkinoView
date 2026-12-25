@@ -13,6 +13,7 @@ namespace Jellyfin.Plugin.NetzkinoView;
 public sealed class PluginConfiguration : BasePluginConfiguration
 {
     public bool EnableImdb { get; set; }
+    public string DownloadTarget { get; set; } = "";
     private string _country = "DE";
     private int _expiryDays = 30;
 
@@ -62,6 +63,17 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton(_ => new Catalog(Plugin.Instance.DataFolderPath));
         services.AddHostedService<DatabaseStartup>();
+        services.AddSingleton<IDownloadGrants, NetzkinoGrants>();
+        services.AddSingleton<IDownloadHost, JellyfinDownloadHost>();
+        services.AddSingleton<DownloadQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<DownloadQueue>());
+        services.AddHttpClient("NetzkinoView.Transfer", c => c.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                AutomaticDecompression = System.Net.DecompressionMethods.None
+            }).RemoveAllLoggers();
         services.AddSingleton<ILocalMovies, JellyfinMovies>();
         services.AddSingleton<LibraryMatcher>();
         services.AddHttpClient("NetzkinoView.IMDb", c => c.Timeout = TimeSpan.FromSeconds(45))

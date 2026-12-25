@@ -1,6 +1,16 @@
 # NetzkinoView
 
-Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Diese Version enthält keine Streaming- oder Downloadfunktion.
+Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming und die dauerhafte Übernahme von Netzkino-Filmen sind derzeit gesperrt.
+
+## Downloadverwaltung ab 0.6.0
+
+Die Verwaltung ist implementiert. **Aktuell ist kein Netzkino-Film für die dauerhafte Ablage freigeschaltet.** Die [offizielle App-Beschreibung](https://play.google.com/store/apps/details?id=de.netzkino.android.ics&hl=de) beschreibt zeitlich begrenzte Offline-Nutzung. Ein zugänglicher Stream, AVOD, ein Offline-Feld oder fehlendes DRM belegen keine dauerhafte Speichererlaubnis. Die Detailansicht nennt den Sperrgrund. Es gibt keinen Schalter, der eine fehlende Anbieterfreigabe ersetzt.
+
+In den Einstellungen kannst du eine lokale Jellyfin-Filmbibliothek als Ziel auswählen. Das erteilt keine Speicherberechtigung. Der übergeordnete Ordner muss beschreibbar sein und außerhalb der Bibliotheken liegen. Der Arbeitsordner und das Ziel müssen auf demselben Dateisystem liegen. Verwende nur vertrauenswürdige Ordner ohne symbolische Links. Das Plugin verlangt zusätzlich zur verbleibenden Dateigröße mindestens 512 MiB freien Speicher.
+
+Für eine freigegebene Quelle lassen sich Aufträge einzeln über die Filmdetails starten und unter **Downloads** pausieren, fortsetzen oder abbrechen. Bei geänderter Objektkennung oder fehlender Range-Unterstützung bleibt eine unterbrochene Datei gesperrt. Abbrechen verwirft den temporären Teil. Ein bestehender Filmordner wird nie überschrieben. Nach einem Indexierungsfehler ist ein separater erneuter Scan möglich. Bei „Prüfung erforderlich“ zuerst Ziel und Arbeitsordner kontrollieren. Das Abschließen der Prüfung löscht keine Medien.
+
+Vor der Migration von 0.5.0 sichert das Plugin die Katalogdatenbank als `netzkinoview-v4.backup.db`. Die Tests verwenden simulierte Antworten und eine nur im Testprojekt vorhandene Freigabe. Optional kann `NETZKINOVIEW_FIXTURE` auf eine kleine selbst erstellte MP4-Testdatei verweisen.
 
 ## Seitenleiste und Bibliotheksabgleich ab 0.5.0
 
