@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.7.0.0",
+        "changelog": "Vier Tabs für Filmsuche, Downloads, Einstellungen und Info. Sechs protokollierte Schritte mit Medienprüfung und SHA-256-Vergleich. Bis zu vier parallele Downloads, Tempolimit pro Auftrag, Dateigrößenabfrage und Speicheranzeige.",
+        "timestamp": "2026-12-25T20:08:17Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.7.0/NetzkinoView-0.7.0.zip",
+        "checksum": "4b64daa8c15fea31b15b814c10a36051",
+        "targetAbi": "12.4.0.0"
+      },
+      {
         "version": "0.6.1.0",
         "changelog": "Manuelle Downloads auf eigene Verantwortung in den Einstellungen aktivierbar, standardmäßig aus. DRM, AVOD, Land und Lizenzzeitraum werden weiterhin geprüft. Einzelne Filme per Netzkino-Link importieren.",
         "timestamp": "2026-12-25T19:11:38Z",
