@@ -179,7 +179,7 @@ public sealed class SyncTests : IDisposable
         {
             db.Open();
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "DROP TABLE sync_categories; DROP TABLE sync_runs; ALTER TABLE films DROP COLUMN misses; PRAGMA user_version=1";
+            cmd.CommandText = "DROP TABLE imdb_titles; DROP TABLE imdb_status; DROP TABLE sync_categories; DROP TABLE sync_runs; ALTER TABLE films DROP COLUMN misses; PRAGMA user_version=1";
             cmd.ExecuteNonQuery();
         }
         var migrated = new Catalog(_path);

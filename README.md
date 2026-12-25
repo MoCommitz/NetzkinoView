@@ -2,6 +2,23 @@
 
 Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Diese Version enthält keine Streaming- oder Downloadfunktion.
 
+## IMDb ab 0.4.0
+
+Die optionale Anreicherung ist standardmäßig aus. Vor der Aktivierung die [IMDb-Datensatzbeschreibung](https://developer.imdb.com/non-commercial-datasets/) und [Nutzungsbedingungen](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX) für persönliche, nichtkommerzielle Nutzung prüfen. Keine IMDb-Daten im Pluginpaket oder Repository weitergeben.
+
+1. Einen Katalog mit IMDb-IDs importieren oder über Netzkino aktualisieren.
+2. Unter **Import, IMDb und Einstellungen** die IMDb-Option aktivieren und speichern.
+3. **IMDb aktualisieren** starten. Der Status zählt unterschiedliche IDs mit Bewertung. Einträge mit derselben ID teilen sich ihre IMDb-Daten. Der Abruf lässt sich abbrechen.
+4. Nach Stimmen oder Bewertung sortieren. Unter **Filter** eine Mindestbewertung und Mindestzahl an Stimmen wählen. Für unbekannte Bewertungen die Mindestwerte entfernen und „Ohne Bewertung“ auswählen.
+
+Bei aktivierter Funktion ist die Standardsortierung nach Stimmen absteigend. Fehlende Werte stehen zuletzt. Die Details zeigen zusätzlich Originaltitel, Typ, Jahr und Laufzeit aus IMDb, soweit bekannt. Die Netzkino-Angaben bleiben unverändert.
+
+Die separate Jellyfin-Aufgabe startet standardmäßig um 05:00 Uhr Serverzeit. Sie setzt einen Katalog mit IDs und, falls bereits ein API-Lauf vorliegt, dessen erfolgreichen Abschluss voraus. Bei einem Teilfehler kann der IMDb-Import manuell gestartet werden. Ein Durchlauf überträgt beide komprimierten Dateien vollständig und kann mehrere hundert MB verbrauchen. Nur passende Datensätze bleiben in SQLite. Deaktivieren stoppt weitere Abrufe und blendet die Werte aus. Die zuletzt gespeicherten Werte bleiben lokal erhalten.
+
+Vor der Migration von Schema 2 legt das Plugin die Sicherung `netzkinoview-v2.backup.db` an. Beim Downgrade auf 0.3.0 die passende Sicherung bei gestopptem Server wiederherstellen.
+
+Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+
 ## Automatische Katalogpflege ab 0.3.0
 
 Über **Jetzt aktualisieren** kann ein leerer Katalog direkt aus der Netzkino-API aufgebaut werden. Ein lokaler JSON-Import bleibt optional. Der Standardtrigger unter **Dashboard → Geplante Aufgaben → NetzkinoView – Katalog aktualisieren** ist täglich um 04:00 Uhr Serverzeit. Dort lässt sich der Zeitplan ändern oder der Trigger entfernen. Beim Serverstart selbst erfolgt kein Katalogabruf.

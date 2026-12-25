@@ -30,6 +30,8 @@
       #nkInfo h2{margin-top:0}
       #nkAdmin{max-width:620px;margin:1em 0}
       #nkAdmin summary{cursor:pointer;padding:.8em 0}
+      #netzkinoConfig .nk-score{display:block;color:#ffcc55;font-size:.92em;margin:.4em 0;font-weight:600}
+      #netzkinoConfig [hidden]{display:none!important}
       @media(max-width:600px){#nkInfo{display:block}#nkInfo .nk-art{width:38%;margin:0 auto 1em}#nkGrid{gap:1em .75em}}
     </style>
     <div class="nk-label">NETZKINOVIEW</div>
@@ -42,7 +44,7 @@
     </div>
     <div class="nk-muted" id="nkSyncDetails"></div>
     <details id="nkAdmin">
-      <summary>Import und Einstellungen</summary>
+      <summary>Import, IMDb und Einstellungen</summary>
       <p>Die automatische Aktualisierung läuft standardmäßig täglich um 04:00 Uhr (Serverzeit).
         Den Zeitplan kannst du in Jellyfin unter „Geplante Aufgaben“ ändern.</p>
     <form id="nkSettings">
@@ -54,6 +56,10 @@
         <label for="nkDays">Ablaufwarnung in Tagen</label>
         <input is="emby-input" id="nkDays" type="number" min="1" max="365" required />
       </div>
+      <label><input id="nkEnableImdb" type="checkbox"> IMDb-Daten für meine persönliche, nichtkommerzielle Nutzung aktivieren</label>
+      <p class="nk-muted">Nach dem Speichern kann Jellyfin täglich um 05:00 Uhr zwei große
+        <a href="https://developer.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener noreferrer">IMDb-Datensätze</a>
+        abrufen. Pro Lauf fallen mehrere hundert MB an. Bitte die Nutzungsbedingungen beachten.</p>
       <button is="emby-button" type="submit" class="raised button-submit block">Speichern</button>
     </form>
     <h2>Lokaler Katalog</h2>
@@ -64,11 +70,20 @@
       <button is="emby-button" type="submit" class="raised block">Katalog importieren</button>
     </form>
     </details>
+    <div id="nkImdbPanel" hidden>
+      <div class="nk-bar">
+        <button id="nkImdbStart" type="button" class="nk-action">IMDb aktualisieren</button>
+        <button id="nkImdbCancel" type="button" class="nk-action" hidden>IMDb-Abruf abbrechen</button>
+        <span id="nkImdbStatus" role="status"></span>
+      </div>
+      <small>Information courtesy of IMDb (https://www.imdb.com). Used with permission.</small>
+    </div>
     <p id="nkMessage" role="status"></p>
     <form id="nkFilters" class="nk-controls">
       <div class="nk-bar">
         <input style="flex:1 1 270px" type="search" name="search" maxlength="120" placeholder="Titel, Schauspieler, Regie oder IMDb-ID" aria-label="Filme suchen">
         <select name="sort" aria-label="Sortierung">
+          <option value="votes">Stimmen ↓</option><option value="rating">IMDb-Bewertung ↓</option>
           <option value="title">Titel A–Z</option><option value="reverse">Titel Z–A</option>
           <option value="newest">Jahr ↓</option><option value="oldest">Jahr ↑</option>
           <option value="expiry">Lizenzende ↑</option><option value="added">Zuletzt hinzugefügt</option>
@@ -77,6 +92,9 @@
         <button type="reset">Zurücksetzen</button>
       </div>
       <div id="nkFields" class="nk-fields" hidden>
+        <label>IMDb ab<input name="minRating" type="number" step="0.1" min="0" max="10" placeholder="z. B. 7,0"></label>
+        <label>Stimmen ab<input name="minVotes" type="number" step="1" min="0" max="2147483647" placeholder="z. B. 10000"></label>
+        <label>IMDb-Bewertung<select name="ratingStatus"><option value="">Alle Filme</option><option value="rated">Mit Bewertung</option><option value="unknown">Ohne Bewertung</option></select></label>
         <label>API-Abgleich<select name="change"><option value="">Alle Filme</option><option value="new">Zuletzt neu</option><option value="updated">Zuletzt geändert</option><option value="missing">Wiederholt vermisst</option></select></label>
         <label>Genre<select id="nkGenre" name="genre"><option value="">Alle Genres</option></select></label>
         <label>Jahr von<input name="fromYear" type="number" min="1800" max="2200" placeholder="ab"></label>
@@ -143,6 +161,10 @@
         box.append(node('span', f.License === 'expired' ? 'Abgelaufen' : 'Bis ' + date(f.End), 'nk-badge'));
       return box;
     }
+    function score(f) {
+      const rating = f.Rating == null ? 'IMDb –' : '★ ' + f.Rating.toFixed(1).replace('.', ',') + ' / 10';
+      return rating + (f.Votes == null ? '' : ' · ' + f.Votes.toLocaleString('de-DE') + ' Stimmen');
+    }
     function show(f) {
       const info = node('div');
       const heading = node('h2', f.Title);
@@ -152,7 +174,9 @@
       const lines = [
         ['Regie',f.Director],['Besetzung',f.Stars.join(', ')],['Angebot',f.Offers.join(', ').toUpperCase()],
         ['DRM', f.Drm == null ? 'Unbekannt' : f.Drm ? 'Ja' : 'Nein'],
-        ['Lizenz',labels[f.License] + ' · Ende ' + date(f.End)],['IMDb',f.Imdb]
+        ['Lizenz',labels[f.License] + ' · Ende ' + date(f.End)],['IMDb',f.Imdb],
+        ['Bewertung',imdbEnabled ? score(f) : null],['Originaltitel (IMDb)',f.OriginalTitle],
+        ['Typ (IMDb)',f.TitleType],['Jahr (IMDb)',f.ImdbYear],['Laufzeit (IMDb)',f.Minutes ? f.Minutes + ' min' : null]
       ];
       for (const [label,value] of lines) {
         if (!value) continue;
@@ -168,6 +192,7 @@
       b.type = 'button';
       b.append(poster(f,false),node('strong',f.Title),
         node('span',[f.Year || 'o. J.',f.Genres[0],f.Fsk == null ? null : 'FSK ' + f.Fsk].filter(Boolean).join(' · '),'nk-muted'));
+      if (imdbEnabled) b.append(node('span',score(f),f.Rating == null ? 'nk-muted' : 'nk-score'));
       b.onclick = () => show(f);
       return b;
     }
@@ -227,6 +252,61 @@
       browse(current + step);
       el('Bar').scrollIntoView({block:'center'});
     };
+    let imdbEnabled = false, imdbPoll, imdbRequest = 0, lastImdb;
+    function setImdb(enabled) {
+      imdbEnabled = !!enabled;
+      el('ImdbPanel').hidden = !imdbEnabled;
+      el('EnableImdb').checked = imdbEnabled;
+      const sort = filters.elements.sort;
+      for (const option of sort.options) {
+        if (['votes','rating'].includes(option.value)) option.hidden = option.disabled = !imdbEnabled;
+        option.defaultSelected = option.value === (imdbEnabled ? 'votes' : 'title');
+      }
+      sort.value = imdbEnabled ? 'votes' : 'title';
+      for (const key of ['minVotes','minRating','ratingStatus']) {
+        const field = filters.elements[key];
+        field.disabled = field.parentElement.hidden = !imdbEnabled;
+        if (!imdbEnabled) field.value = '';
+      }
+      clearTimeout(imdbPoll);
+      imdbRequest++;
+    }
+    async function imdbStatus() {
+      clearTimeout(imdbPoll);
+      if (!imdbEnabled || !visible) return;
+      const request = ++imdbRequest;
+      let busy = false;
+      try {
+        const s = await api('Imdb');
+        if (!visible || request !== imdbRequest) return;
+        busy = ['Ratings','Basics'].includes(s.State);
+        const labels = {Ratings:'Bewertungen',Basics:'Titeldaten',Invalid:'Daten ungültig',
+          Network:'Netzwerkfehler',Cancelled:'Abgebrochen',Timeout:'Zeitlimit erreicht',
+          Failed:'Fehlgeschlagen',Catalog:'Katalog geändert oder leer',Success:'Aktualisiert'};
+        el('ImdbStart').disabled = busy || !s.Data.Titles;
+        el('ImdbCancel').hidden = !busy;
+        const stamp = s.Data.Completed;
+        el('ImdbStatus').textContent = [labels[s.State],busy ? s.Percent + ' %' : '',
+          s.Data.Rated + ' von ' + s.Data.Titles + ' IMDb-IDs bewertet',
+          stamp ? 'Stand: ' + new Date(stamp).toLocaleString() : 'Noch kein Import'].filter(Boolean).join(' · ');
+        if (lastImdb !== undefined && lastImdb !== stamp) await browse(current);
+        lastImdb = stamp;
+      } catch {
+        if (request !== imdbRequest) return;
+        el('ImdbStatus').textContent = 'IMDb-Status nicht verfügbar';
+        el('ImdbStart').disabled = false;
+      }
+      if (visible && request === imdbRequest) imdbPoll = setTimeout(imdbStatus, busy ? 2000 : 30000);
+    }
+    async function imdbAction(cancel) {
+      el('ImdbStart').disabled = true;
+      try {
+        await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Imdb' + (cancel ? '/Cancel' : ''))});
+      } catch { msg('IMDb-Aktion fehlgeschlagen. Einstellungen und Katalog prüfen.'); }
+      await imdbStatus();
+    }
+    el('ImdbStart').onclick = () => imdbAction(false);
+    el('ImdbCancel').onclick = () => imdbAction(true);
     let poll, visible = false, watching = false, pollId = 0, lastRun;
     const syncStates = {Success:'Aktualisiert',Partial:'Teilweise aktualisiert',Failed:'Fehlgeschlagen',
       Cancelled:'Abgebrochen',Interrupted:'Unterbrochen'};
@@ -271,6 +351,8 @@
     el('Stop').onclick = () => syncAction(true);
     page.addEventListener('pagehide', () => {
       visible = false;
+      clearTimeout(imdbPoll);
+      imdbRequest++;
       pollId++;
       clearTimeout(poll);
       clearTimeout(timer);
@@ -282,6 +364,7 @@
     async function refresh() {
       const s = await ApiClient.getJSON(ApiClient.getUrl('NetzkinoView/Status'));
       el('Admin').open = !s.Films;
+      imdbStatus();
       await browse();
       const last = s.LastImport ? new Date(s.LastImport).toLocaleString() : 'noch keiner';
       el('Stats').textContent = s.Films + ' Filme · ' + s.Categories + ' Kategorien · ' +
@@ -294,6 +377,7 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Country').value = c.Country;
         el('Days').value = c.ExpiryDays;
+        setImdb(c.EnableImdb);
         await refresh();
       } catch { msg('Konfiguration oder Datenbank nicht verfügbar. Serverprotokoll prüfen.'); }
     });
@@ -303,7 +387,10 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         c.Country = el('Country').value.toUpperCase();
         c.ExpiryDays = Number(el('Days').value);
+        c.EnableImdb = el('EnableImdb').checked;
         await ApiClient.updatePluginConfiguration(guid, c);
+        if (imdbEnabled && !c.EnableImdb) await imdbAction(true);
+        setImdb(c.EnableImdb);
         msg('Einstellungen gespeichert.');
         await refresh();
       } catch { msg('Einstellungen oder Status konnten nicht aktualisiert werden.'); }

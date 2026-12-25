@@ -17,22 +17,32 @@ const path = require('node:path');
         const canvas = document.createElement('canvas');
         const image = canvas.toDataURL('image/jpeg').split(',')[1];
         let run = null;
+        let config = { Country:'DE', ExpiryDays:30, EnableImdb:false };
+        let state = 'Idle';
         window.ApiClient = {
           ajax: async ({url}) => {
+            if (url.includes('/Imdb')) {
+              state = url.endsWith('/Cancel') ? 'Cancelled' : 'Ratings';
+              return;
+            }
             run = {State:url.endsWith('/Cancel')?'Cancelled':'Running', Seen:0, Added:0, Updated:0};
           },
           getUrl: url => url,
-          getPluginConfiguration: async () => ({ Country:'DE', ExpiryDays:30 }),
+          getPluginConfiguration: async () => ({...config}),
+          updatePluginConfiguration: async (_, settings) => { config = settings; },
           getJSON: async url => {
+            if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
             if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
             if (url.endsWith('Status')) return { Films:25, Categories:1, Licensed:25, Expiring:1 };
             if (url.includes('Poster/')) return { Image:image };
             const query = new URLSearchParams(url.split('?')[1]);
+            window.lastQuery = query;
             const page = Number(query.get('page'));
             const n = query.has('search') ? 0 : query.has('genre') ? 1 : 25;
             return { Page:page, Pages:n===25?2:1, Total:n, Genres:['Drama'], Country:'DE', Days:30,
               Items:Array.from({ length:page===2?1:Math.min(n,24) }, (_,i) => ({
                 Title:'Film ' + i, Id:i+1, HasPoster:true, Year:2001, Fsk:0, Genres:['Drama'],
+                ...(config.EnableImdb && !i ? {Rating:7.8, Votes:12345, Minutes:102, OriginalTitle:'Original'} : {}),
                 Stars:['Clara'], Offers:['avod'], License:'active', Description:'<b>Text</b>' })) };
           }
         };
@@ -45,14 +55,30 @@ const path = require('node:path');
       await p.getByText(/Abgebrochen/).waitFor();
       await cards.first().locator('img').waitFor();
       assert.equal(await cards.count(),24);
+      assert.equal(await p.locator('#nkImdbPanel').isVisible(),false);
+      await p.click('#nkAdmin summary');
+      await p.check('#nkEnableImdb');
+      await p.click('#nkSettings button');
+      await cards.first().getByText(/7,8.*12\.345 Stimmen/).waitFor();
+      assert.equal(await p.locator('[name=sort]').inputValue(),'votes');
+      await p.click('#nkImdbStart');
+      await p.getByText(/Bewertungen · 7 %/).waitFor();
+      await p.click('#nkImdbCancel');
+      await p.locator('#nkImdbStatus').getByText(/Abgebrochen/).waitFor();
       await cards.first().click();
       assert.ok(await p.locator('#nkDetail').isVisible());
       assert.equal(await p.locator('#nkInfo p').textContent(),'<b>Text</b>');
+      assert.match(await p.locator('#nkInfo').textContent(),/102 min/);
       await p.keyboard.press('Escape');
       await p.click('#nkNext');
       await p.waitForFunction(() => document.querySelector('#nkPosition').textContent === '2 / 2');
       assert.equal(await cards.count(),1);
       await p.click('#nkToggle');
+      await p.fill('[name=minVotes]', '10000');
+      await p.fill('[name=minRating]', '7.5');
+      await p.selectOption('[name=sort]', 'rating');
+      await p.waitForFunction(() => window.lastQuery.get('sort') === 'rating' &&
+        window.lastQuery.get('minVotes') === '10000' && window.lastQuery.get('minRating') === '7.5');
       await p.selectOption('#nkGenre','Drama');
       await p.waitForFunction(() => document.querySelector('#nkCount').textContent.startsWith('1 Film'));
       await p.fill('[name=search]', 'xyz');

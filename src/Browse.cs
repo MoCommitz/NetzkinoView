@@ -15,13 +15,17 @@ public sealed class BrowseQuery
     [RegularExpression("avod|svod|fast")] public string? Offer { get; set; }
     [RegularExpression("active|expiring|expired|unknown")] public string? License { get; set; }
     [RegularExpression("new|updated|missing")] public string? Change { get; set; }
-    [RegularExpression("title|reverse|newest|oldest|expiry|added")] public string? Sort { get; set; }
+    [Range(0, 10)] public double? MinRating { get; set; }
+    [Range(0, int.MaxValue)] public int? MinVotes { get; set; }
+    [RegularExpression("rated|unknown")] public string? RatingStatus { get; set; }
+    [RegularExpression("title|reverse|newest|oldest|expiry|added|rating|votes")] public string? Sort { get; set; }
     [Range(1, 1000000)] public int Page { get; set; } = 1;
 }
 
 public sealed record MovieCard(long Id, string Title, int? Year, int? Fsk, string[] Genres,
     string[] Stars, string? Director, string? Imdb, bool? Drm, string[] Offers, long? End,
-    string License, string? Description, string? Production, bool HasPoster);
+    string License, string? Description, string? Production, bool HasPoster,
+    double? Rating, long? Votes, string? OriginalTitle, string? TitleType, int? ImdbYear, int? Minutes);
 
 public sealed record MoviePage(List<MovieCard> Items, int Total, int Page, int Pages,
     string[] Genres, string Country, int Days);
@@ -51,6 +55,8 @@ public sealed partial class Catalog
         db.CreateCollation("NK_TITLE", (a, b) => German.Compare(a, b, Matching));
         var order = query.Sort switch
         {
+            "rating" => "rating DESC NULLS LAST, votes DESC NULLS LAST",
+            "votes" or null => "votes DESC NULLS LAST, rating DESC NULLS LAST",
             "reverse" => "title COLLATE NK_TITLE DESC",
             "newest" => "year DESC NULLS LAST",
             "oldest" => "year ASC NULLS LAST",
@@ -69,8 +75,12 @@ public sealed partial class Catalog
                     WHEN start > $now THEN 'future'
                     WHEN NOT EXISTS (SELECT 1 FROM json_each(countries) WHERE value=$country COLLATE NOCASE) THEN 'outside'
                     WHEN end <= $until THEN 'expiring' ELSE 'active' END AS state
-                FROM films
+                FROM films LEFT JOIN imdb_titles ON imdb_titles.tconst=films.imdb AND $enabled
                 WHERE ($search='' OR nk_matches(title,director,stars,imdb))
+                  AND ($minRating IS NULL OR rating >= $minRating)
+                  AND ($minVotes IS NULL OR votes >= $minVotes)
+                  AND ($ratingStatus IS NULL OR ($ratingStatus='rated' AND rating IS NOT NULL)
+                    OR ($ratingStatus='unknown' AND rating IS NULL))
                   AND ($change IS NULL OR ($change='new' AND first_seen=(SELECT finished FROM latest))
                     OR ($change='updated' AND changed=(SELECT finished FROM latest) AND changed<>first_seen)
                     OR ($change='missing' AND misses>=2))
@@ -87,6 +97,10 @@ public sealed partial class Catalog
         Set("now", now.ToUnixTimeMilliseconds());
         Set("until", now.AddDays(config.ExpiryDays).ToUnixTimeMilliseconds());
         Set("search", term);
+        Set("enabled", config.EnableImdb);
+        Set("minRating", query.MinRating);
+        Set("minVotes", query.MinVotes);
+        Set("ratingStatus", query.RatingStatus);
         Set("genre", query.Genre);
         Set("offer", query.Offer);
         Set("from", query.FromYear);
@@ -102,7 +116,7 @@ public sealed partial class Catalog
         int page = Math.Clamp(query.Page, 1, pages);
         Set("offset", (page - 1) * size);
         Set("limit", size);
-        cmd.CommandText = filtered + " SELECT id,title,year,fsk,genres,stars,director,imdb,drm,offers,end,state,raw"
+        cmd.CommandText = filtered + " SELECT id,title,year,fsk,genres,stars,director,imdb,drm,offers,end,state,raw,rating,votes,original_title,title_type,start_year,minutes"
             + where + $" ORDER BY {order},title COLLATE NK_TITLE,id LIMIT $limit OFFSET $offset";
         var items = new List<MovieCard>();
         using var row = cmd.ExecuteReader();
@@ -116,7 +130,9 @@ public sealed partial class Catalog
                 row.IsDBNull(3) ? null : row.GetInt32(3), List(4), List(5), row[6] as string, row[7] as string,
                 row.IsDBNull(8) ? null : row.GetBoolean(8), List(9), row[10] as long?, row.GetString(11),
                 Text(post, "content", 3000), post.TryGetProperty("custom_fields", out var fields)
-                    ? Text(fields, "productionCountry", 120) : null, PosterUri(post) != null));
+                    ? Text(fields, "productionCountry", 120) : null, PosterUri(post) != null,
+                row[13] as double?, row[14] as long?, row[15] as string, row[16] as string,
+                row.IsDBNull(17) ? null : row.GetInt32(17), row.IsDBNull(18) ? null : row.GetInt32(18)));
         }
         return new(items, total, page, pages, genres.ToArray(), config.Country, config.ExpiryDays);
     }

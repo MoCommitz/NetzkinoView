@@ -30,12 +30,12 @@ public sealed partial class Catalog(string directory)
         using var cmd = db.CreateCommand();
         cmd.CommandText = "PRAGMA user_version";
         var version = (long)cmd.ExecuteScalar()!;
-        if (version > 2) throw new InvalidDataException("Unbekannte Schemaversion.");
-        if (version == 1)
+        if (version > 3) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version is 1 or 2)
         {
             using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
             {
-                DataSource = Path.Combine(directory, "netzkinoview-v1.backup.db"), Pooling = false
+                DataSource = Path.Combine(directory, $"netzkinoview-v{version}.backup.db"), Pooling = false
             }.ToString());
             backup.Open();
             db.BackupDatabase(backup);
@@ -70,6 +70,16 @@ public sealed partial class Catalog(string directory)
                 CREATE TABLE sync_categories(slug TEXT PRIMARY KEY, attempt TEXT NOT NULL,
                     success TEXT, error TEXT, count INTEGER);
                 PRAGMA user_version=2;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        if (version < 3)
+        {
+            cmd.CommandText = """
+                CREATE TABLE imdb_titles(tconst TEXT PRIMARY KEY, rating REAL, votes INTEGER,
+                    original_title TEXT, title_type TEXT, start_year INTEGER, minutes INTEGER);
+                CREATE TABLE imdb_status(id INTEGER PRIMARY KEY CHECK(id=1), completed TEXT NOT NULL);
+                PRAGMA user_version=3;
                 """;
             cmd.ExecuteNonQuery();
         }
