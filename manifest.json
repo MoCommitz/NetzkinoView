@@ -2,11 +2,19 @@
   {
     "guid": "7c7b33fb-8528-47d8-a9bd-61831275ae27",
     "name": "NetzkinoView",
-    "description": "Netzkino-Katalog lokal importieren, Filme nach Titel, Besetzung oder Regie suchen und Lizenzzeiträume nach Land prüfen.",
-    "overview": "Lokaler Filmkatalog mit Covern, Suche, Filtern und Ablaufstatistik.",
+    "description": "Netzkino-Katalog täglich oder manuell abgleichen, neue und geänderte Filme entdecken und Lizenzzeiträume nach Land prüfen.",
+    "overview": "Netzkino-Filmkatalog mit automatischer Aktualisierung, Covern und Filtern.",
     "owner": "MoCommitz",
     "category": "General",
     "versions": [
+      {
+        "version": "0.3.0.0",
+        "changelog": "Automatischer Katalogabgleich täglich um 04:00 Uhr Serverzeit oder manuell. Fortschritt, Abbruch und Filter für neue, geänderte und vermisste Filme. Datenbanksicherung vor der Migration.",
+        "timestamp": "2026-12-25T16:41:03Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.3.0/NetzkinoView-0.3.0.zip",
+        "checksum": "79f025cf7b381c58ae7438812ebba4c8",
+        "targetAbi": "12.4.0.0"
+      },
       {
         "version": "0.2.0.0",
         "changelog": "Grafischer Filmkatalog mit Covern, Detailansicht, Suche, Sortierung und kombinierbaren Filtern. Kataloge aus 0.1.0 bleiben erhalten.",
