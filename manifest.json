@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "7c7b33fb-8528-47d8-a9bd-61831275ae27",
+    "name": "NetzkinoView",
+    "description": "Lokalen Netzkino-Katalog importieren und Lizenzzeiträume nach Land auswerten.",
+    "overview": "Lokaler Netzkino-Katalog mit Ablaufstatistik für Jellyfin.",
+    "owner": "MoCommitz",
+    "category": "General",
+    "versions": [
+      {
+        "version": "0.1.0.0",
+        "changelog": "Erste Version mit lokalem JSON-Import, SQLite, Länderfilter und Ablaufstatistik.",
+        "timestamp": "2026-12-25T15:58:35Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.1.0/NetzkinoView-0.1.0.zip",
+        "checksum": "d99a808b17f5e46a7074bf52bea1f16d",
+        "targetAbi": "12.4.0.0"
+      }
+    ]
+  }
+]
