@@ -30,8 +30,8 @@ public sealed partial class Catalog(string directory)
         using var cmd = db.CreateCommand();
         cmd.CommandText = "PRAGMA user_version";
         var version = (long)cmd.ExecuteScalar()!;
-        if (version > 5) throw new InvalidDataException("Unbekannte Schemaversion.");
-        if (version is 1 or 2 or 3 or 4)
+        if (version > 6) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version is >= 1 and <= 5)
         {
             using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -103,6 +103,17 @@ public sealed partial class Catalog(string directory)
                 CREATE UNIQUE INDEX active_download ON downloads(source,film,target)
                     WHERE state NOT IN ('Done','Cancelled');
                 PRAGMA user_version=5;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        if (version < 6)
+        {
+            cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS watchlist(
+                    imdb TEXT PRIMARY KEY, owner TEXT NOT NULL, target TEXT, status TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS category_names(category INTEGER PRIMARY KEY, label TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS favorites(film INTEGER PRIMARY KEY REFERENCES films(id));
+                PRAGMA user_version=6;
                 """;
             cmd.ExecuteNonQuery();
         }

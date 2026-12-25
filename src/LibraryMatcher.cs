@@ -71,7 +71,7 @@ public sealed class LibraryMatcher(Catalog catalog, ILocalMovies movies)
             && key.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0 ? key : null;
     }
 
-    private static string Normalize(string title)
+    internal static string Normalize(string title)
     {
         var result = new StringBuilder();
         bool space = false;

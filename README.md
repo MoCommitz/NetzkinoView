@@ -2,11 +2,23 @@
 
 Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming ist nicht integriert. Manuelle Downloads sind standardmäßig deaktiviert.
 
-## Oberfläche ab 0.7.0
+## NetzkinoView 0.8.0
+
+**Merkliste & Abos** ist eine gemeinsame Liste für Administratoren. Trage eine IMDb-ID wie `tt0100762` ein oder wähle **Merken** in den Filmdetails. Das funktioniert auch ohne IMDb-Bewertungsdaten. Favoriten sind unabhängig davon und können auch für Filme ohne IMDb-ID gesetzt werden.
+
+**Download abonnieren** erfordert eine Bestätigung pro Film, die Downloadfreigabe und eine gültige Zielbibliothek. Nach einem vollständigen erfolgreichen Katalogabgleich (manuell oder geplant) prüft das Plugin aktuelle Angebote, Berechtigung und Ziel. Bei mehreren Katalogtreffern, Bibliothekstreffern per IMDb-ID oder Titel und Jahr sowie vorhandenen Aufträgen wird kein weiterer automatischer Download gestartet. Ein Teilabgleich oder lokaler Import startet keine Abos.
+
+Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagenen Auftrag kannst du in **Downloads** fortsetzen. **Abo beenden** lässt den Film auf der Liste. **Entfernen** löscht den Eintrag. Bereits eingereihte Aufträge werden davon nicht verändert. Vor dem Upgrade von Schema 5 sichert das Plugin die Datenbank als `netzkinoview-v5.backup.db`.
+
+**Filmsuche** bietet Seitenwechsel oberhalb und unterhalb der Treffer. Unter **Filter** kannst du Sortierung und Filter ohne Suchtext im aktuellen Browser speichern und wieder laden. In **Einstellungen** kannst du numerischen Netzkino-Kategorien lokale Namen geben. Diese ändern keine Daten der Quelle.
+
+**Bei hoher Serverlast** kannst du unter **Einstellungen** die Vorgabe **Schonbetrieb einstellen** wählen und speichern. Sie setzt einen parallelen Download und 20 Mbit/s pro Download. Das Limit greift ab dem nächsten Start oder Fortsetzen. 0 bedeutet unbegrenzt. Bestehende Limits werden aus KiB/s umgerechnet. Die Anzeige nutzt den letzten Messabschnitt mit mindestens einer Sekunde und rechnet Bytes pro Sekunde mit dem Faktor 8 / 1.000.000 in Mbit/s um.
+
+## Übersicht
 
 - **Filmsuche** behält Filter und Seite beim Tabwechsel. Die Kacheln zeigen den aktuellen Auftrag oder den letzten bekannten Eintrag aus dem angezeigten Verlauf. In den Filmdetails fragt „Dateigröße prüfen“ nur die HTTP-Kopfdaten ab. Ohne Größenangabe bleibt die Größe unbekannt.
 - **Downloads** zeigt den freien Speicher im Ziel, laufende und fehlgeschlagene Aufträge sowie die letzten 25 abgeschlossenen oder abgebrochenen Aufträge.
-- **Einstellungen** bündelt Downloadziel, Parallelität (1 bis 4, Standard 1), Limit pro Übertragung in KiB/s (0 für unbegrenzt), Land, IMDb und lokalen Import. Das Limit greift ab dem nächsten Start oder Fortsetzen. Eine kleinere Parallelität lässt laufende Aufträge fertig werden.
+- **Einstellungen** bündelt Downloadziel, Parallelität (1 bis 4, Standard 1), Limit pro Übertragung in Mbit/s (0 für unbegrenzt), Land, IMDb und lokalen Import. Das Limit greift ab dem nächsten Start oder Fortsetzen. Eine kleinere Parallelität lässt laufende Aufträge fertig werden.
 - **Info** zeigt die installierte Version, den Projektlink und bis zu 100 Downloadereignisse. Pro Auftrag bleiben die letzten 40 Ereignisse gespeichert.
 
 ### Laufzeit und Dateivergleich ab 0.7.1

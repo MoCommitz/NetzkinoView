@@ -79,7 +79,8 @@ public static class MediaTransfer
         else if (response.StatusCode != HttpStatusCode.OK || headers.ContentRange != null)
             throw new InvalidDataException("Unerwartete Antwort.");
 
-        DownloadPaths.CheckSpace(paths.Stage, total - offset);
+        var volume = DownloadPaths.Volume(paths.Stage);
+        DownloadPaths.CheckSpace(volume, total - offset);
         DownloadPaths.CheckSpace(paths.Root, total - offset);
         job = job with { Bytes = offset, Total = total, Tag = tag };
         checkpoint(job, 0);
@@ -88,6 +89,9 @@ public static class MediaTransfer
         var buffer = new byte[131072];
         var watch = Stopwatch.StartNew();
         long last = 0;
+        long lastBytes = offset;
+        double due = 0;
+        long bytes = offset;
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
         while (true)
         {
@@ -96,25 +100,30 @@ public static class MediaTransfer
             try { n = await input.ReadAsync(buffer.AsMemory(0, limitKiB is > 0 and < 128 ? limitKiB * 1024 : buffer.Length), idle.Token); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new HttpRequestException("Timeout"); }
             if (n == 0) break;
-            if (n > total - job.Bytes) throw new InvalidDataException();
+            if (n > total - bytes) throw new InvalidDataException();
             await output.WriteAsync(buffer.AsMemory(0, n), token);
             hash.AppendData(buffer, 0, n);
-            job = job with { Bytes = job.Bytes + n, Hashed = job.Bytes + n };
+            bytes += n;
             if (limitKiB > 0)
             {
-                var delay = (job.Bytes - offset) / (1024d * limitKiB) - watch.Elapsed.TotalSeconds;
-                if (delay > 0) await Task.Delay(TimeSpan.FromSeconds(delay), token);
+                var now = watch.Elapsed.TotalSeconds;
+                // Allow at most 50 ms of catch-up after slow network reads.
+                due = Math.Max(now - 0.05, due) + n / (1024d * limitKiB);
+                var delay = due - now;
+                if (delay >= 0.01) await Task.Delay(TimeSpan.FromSeconds(delay), token);
             }
             if (watch.ElapsedMilliseconds - last >= 1000)
             {
-                last = watch.ElapsedMilliseconds;
-                DownloadPaths.CheckSpace(paths.Stage, total - job.Bytes);
-                checkpoint(job, (long)((job.Bytes - offset) / watch.Elapsed.TotalSeconds));
+                var elapsed = watch.ElapsedMilliseconds;
+                DownloadPaths.CheckSpace(volume, total - bytes);
+                checkpoint(job with { Bytes = bytes, Hashed = bytes }, (bytes - lastBytes) * 1000 / (elapsed - last));
+                last = elapsed;
+                lastBytes = bytes;
             }
         }
         await output.FlushAsync(token);
-        checkpoint(job, 0);
-        if (job.Bytes != total) throw new HttpRequestException("Incomplete");
+        checkpoint(job with { Bytes = bytes, Hashed = bytes }, 0);
+        if (bytes != total) throw new HttpRequestException("Incomplete");
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 }

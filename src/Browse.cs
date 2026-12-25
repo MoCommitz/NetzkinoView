@@ -7,6 +7,9 @@ namespace Jellyfin.Plugin.NetzkinoView;
 public sealed class BrowseQuery
 {
     public long? FilmId { get; set; }
+    public long? Category { get; set; }
+    public bool Watchlist { get; set; }
+    public bool Favorites { get; set; }
     [MaxLength(120)] public string? Search { get; set; }
     [MaxLength(60)] public string? Genre { get; set; }
     [Range(1800, 2200)] public int? FromYear { get; set; }
@@ -28,7 +31,7 @@ public sealed record MovieCard(long Id, string Title, int? Year, int? Fsk, strin
     string[] Stars, string? Director, string? Imdb, bool? Drm, string[] Offers, long? End,
     string License, string? Description, string? Production, bool HasPoster,
     double? Rating, long? Votes, string? OriginalTitle, string? TitleType, int? ImdbYear, int? Minutes,
-    string LibraryMatch, int MatchCount);
+    string LibraryMatch, int MatchCount, bool Favorite, string? Slug);
 
 public sealed record MoviePage(List<MovieCard> Items, int Total, int Page, int Pages,
     string[] Genres, string Country, int Days);
@@ -82,6 +85,9 @@ public sealed partial class Catalog
                 {MatchJoin}
                 WHERE ($search='' OR nk_matches(title,director,stars,imdb))
                   AND ($filmId IS NULL OR films.id=$filmId)
+                  AND ($category IS NULL OR EXISTS (SELECT 1 FROM membership m WHERE m.film=films.id AND m.category=$category))
+                  AND (NOT $listed OR films.imdb IN (SELECT imdb FROM watchlist))
+                  AND (NOT $favorites OR films.id IN (SELECT film FROM favorites))
                   AND ($library IS NULL OR ($library='hide' AND match_kind IS NOT 'exact')
                     OR ($library='possible' AND match_kind='ambiguous')
                     OR coalesce(match_kind,'unchecked')=$library)
@@ -106,6 +112,9 @@ public sealed partial class Catalog
         Set("until", now.AddDays(config.ExpiryDays).ToUnixTimeMilliseconds());
         Set("search", term);
         Set("filmId", query.FilmId);
+        Set("category", query.Category);
+        Set("listed", query.Watchlist);
+        Set("favorites", query.Favorites);
         Set("library", query.Library);
         Set("enabled", config.EnableImdb);
         Set("minRating", query.MinRating);
@@ -127,7 +136,7 @@ public sealed partial class Catalog
         Set("offset", (page - 1) * size);
         Set("limit", size);
         cmd.CommandText = filtered + " SELECT id,title,year,fsk,genres,stars,director,imdb,drm,offers,end,state,raw,rating,votes,original_title,title_type,start_year,minutes,match_kind,candidates"
-            + where + $" ORDER BY {order},title COLLATE NK_TITLE,id LIMIT $limit OFFSET $offset";
+            + ",id IN (SELECT film FROM favorites)" + where + $" ORDER BY {order},title COLLATE NK_TITLE,id LIMIT $limit OFFSET $offset";
         var items = new List<MovieCard>();
         using var row = cmd.ExecuteReader();
         while (row.Read())
@@ -143,7 +152,8 @@ public sealed partial class Catalog
                     ? Text(fields, "productionCountry", 120) : null, PosterUri(post) != null,
                 row[13] as double?, row[14] as long?, row[15] as string, row[16] as string,
                 row.IsDBNull(17) ? null : row.GetInt32(17), row.IsDBNull(18) ? null : row.GetInt32(18),
-                row[19] as string ?? "unchecked", row.IsDBNull(20) ? 0 : row.GetInt32(20)));
+                row[19] as string ?? "unchecked", row.IsDBNull(20) ? 0 : row.GetInt32(20),
+                row.GetBoolean(21), Text(post,"slug",200)));
         }
         return new(items, total, page, pages, genres.ToArray(), config.Country, config.ExpiryDays);
     }

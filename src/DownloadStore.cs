@@ -42,10 +42,26 @@ public sealed partial class Catalog
         return result;
     }
 
-    public void SaveJob(DownloadJob job, bool insert = false)
+    public void SaveJob(DownloadJob job, bool insert = false, string? subscription = null)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
+        using var tx = subscription == null ? null : db.BeginTransaction();
+        cmd.Transaction = tx;
+        if (subscription != null)
+        {
+            cmd.CommandText = """
+                UPDATE watchlist SET target=NULL,status='Download beauftragt'
+                WHERE imdb=$imdb AND owner=$owner AND target=$target
+                AND NOT EXISTS (SELECT 1 FROM downloads d JOIN films f ON f.id=d.film
+                    WHERE f.imdb=$imdb AND d.state!='Cancelled')
+                """;
+            cmd.Parameters.AddWithValue("$imdb", subscription);
+            cmd.Parameters.AddWithValue("$owner", job.Owner.ToString("N"));
+            cmd.Parameters.AddWithValue("$target", job.Target);
+            if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException();
+            cmd.Parameters.Clear();
+        }
         cmd.CommandText = insert
             ? "INSERT INTO downloads VALUES($id,'netzkino',$film,$target,$state,$payload)"
             : "UPDATE downloads SET state=$state,payload=$payload WHERE id=$id";
@@ -60,6 +76,7 @@ public sealed partial class Catalog
         try
         {
             if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException();
+            tx?.Commit();
         }
         catch (SqliteException e) when (e.SqliteExtendedErrorCode == 2067)
         {

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -31,6 +32,84 @@ public sealed class DownloadTests : IDisposable
     }
 
     private Task Import() => _db.ImportAsync(new MemoryStream(Encoding.UTF8.GetBytes(Input)), default);
+    private sealed class Movies : ILocalMovies
+    {
+        public LocalMovie[] Items = [];
+        public int Calls;
+        public IEnumerable<LocalMovie> Read(CancellationToken token) { Calls++; return Items; }
+    }
+
+    private sealed class FastClock : TimeProvider
+    {
+        private int _seconds;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddSeconds(Interlocked.Add(ref _seconds, 10));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlySuccessfulSyncConsumesSubscriptionOnce(bool partial)
+    {
+        var movies = new Movies();
+        using var queue = Queue();
+        var service = new SubscriptionService(_db,queue,_host,new Allowed(),movies);
+        _db.SetSubscription("tt00123",_admin,"auto","test");
+        var body = "{\"id\":1,\"page\":1,\"pages\":1,\"post_count\":1,\"posts\":" +
+            Input.Replace("\"id\":7", "\"id\":7,\"categories\":[1]") + "}";
+        _http.Respond = _ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(partial && _http.Calls == 1 ? "{}" : body)
+        };
+        using var client = new NetzkinoClient(_http,new FastClock());
+        var sync = new SyncCoordinator(_db,client,NullLogger<SyncCoordinator>.Instance,service);
+        Assert.Equal(partial ? "Partial" : "Success",await sync.Start().Completion);
+        Assert.Equal(partial ? 0 : 1,_db.Jobs().Count);
+        Assert.Equal(partial ? 0 : 1,movies.Calls);
+        Assert.Equal("Success",await sync.Start().Completion);
+        Assert.Equal(_admin,Assert.Single(_db.Jobs()).Owner);
+        Assert.Null(Assert.Single(_db.Subscriptions()).Target);
+        Assert.Equal(1,movies.Calls);
+        Assert.Equal(1,_db.Browse(new() { Watchlist=true, Category=1 },new(),DateTimeOffset.UtcNow).Total);
+        _db.NameCategory(1,"Klassiker");
+        Assert.Equal("Klassiker",Assert.Single(_db.CategoryLabels()).Label);
+        _db.NameCategory(1,"");
+        Assert.Null(Assert.Single(_db.CategoryLabels()).Label);
+        _db.SetSubscription("tt00123",_admin,"remove",null);
+        Assert.Equal(0,_db.Browse(new() { Watchlist=true },new(),DateTimeOffset.UtcNow).Total);
+        Assert.Single(_db.Jobs());
+    }
+
+    [Fact]
+    public async Task WatchOnlyAndUnsafeMatchesNeverEnqueue()
+    {
+        await Import();
+        using var queue = Queue();
+        var movies = new Movies();
+        var enabled = true;
+        var service = new SubscriptionService(_db,queue,_host,new NetzkinoGrants(() => enabled),movies);
+        var posts = new Dictionary<long,JsonElement> { [7] = JsonSerializer.Deserialize<JsonElement[]>(Input)![0] };
+        Assert.Throws<ArgumentException>(() => _db.SetSubscription("../tt1",_admin,"auto","test"));
+        _db.SetSubscription("tt00123",_admin,"watch",null);
+        service.Check(posts,default);
+        _db.SetSubscription("tt00123",_admin,"auto","changed");
+        service.Check(posts,default);
+        _db.SetSubscription("tt00123",_admin,"auto","test");
+        service.Check(new Dictionary<long,JsonElement>(),default);
+        enabled = false;
+        service.Check(posts,default);
+        Assert.Equal(0,movies.Calls);
+        enabled = true;
+        movies.Items = [new("Anderer Titel",1999,"tt00123")];
+        service.Check(posts,default);
+        movies.Items = [new("Testfilm",2000,null)];
+        service.Check(posts,default);
+        Assert.Equal(2,movies.Calls);
+        Assert.Empty(_db.Jobs());
+        Assert.Equal(0,_http.Calls);
+        _db.SetSubscription("tt00123",_admin,"remove",null);
+        Assert.Throws<InvalidOperationException>(() => queue.Enqueue(7,_admin,"tt00123","test"));
+        Assert.Empty(_db.Jobs());
+    }
     private DownloadQueue Queue(IDownloadGrants? grants = null) =>
         new(_db, _host, grants ?? new Allowed(), _http, NullLogger<DownloadQueue>.Instance);
 
@@ -439,6 +518,49 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(same ? 1 : 0, _host.Scans);
         Assert.Equal(0, _http.Calls);
         Assert.Equal(same ? "test" : "keep", await File.ReadAllTextAsync(paths.Final));
+    }
+
+    [Fact]
+    public async Task UpgradeFivePreservesQueueAndAddsFavorites()
+    {
+        await Import();
+        using var queue = Queue();
+        var id = queue.Enqueue(7,_admin);
+        using (var db = new SqliteConnection($"Data Source={Path.Combine(_root, "netzkinoview.db")};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DROP TABLE favorites; DROP TABLE category_names; DROP TABLE watchlist; PRAGMA user_version=5";
+            cmd.ExecuteNonQuery();
+        }
+        _db.Initialize();
+        Assert.True(File.Exists(Path.Combine(_root,"netzkinoview-v5.backup.db")));
+        Assert.Equal(id,Assert.Single(_db.Jobs()).Id);
+        _db.Favorite(7,true);
+        Assert.True(Assert.Single(_db.Browse(new(){Favorites=true},new(),DateTimeOffset.UtcNow).Items).Favorite);
+        _db.Favorite(7,false);
+        Assert.Empty(_db.Browse(new(){Favorites=true},new(),DateTimeOffset.UtcNow).Items);
+    }
+
+    [Fact]
+    public async Task LocalTransferHonorsRateLimitAndReportsIntervalSpeed()
+    {
+        await Import();
+        using var queue = Queue();
+        var id = queue.Enqueue(7,_admin);
+        var job = Assert.Single(_db.Jobs());
+        var paths = DownloadPaths.For(_host.Targets()[0].Root,_db.DownloadFilm(7)!,id);
+        Directory.CreateDirectory(paths.Stage);
+        var data = new byte[1536*1024];
+        _http.Respond = _ => Reply(data);
+        using var client = _http.CreateClient("test");
+        long speed = 0;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var hash = await MediaTransfer.CopyAsync(client,DownloadPolicy.Source("test"),paths,job,
+            (_,rate) => speed = Math.Max(speed,rate),default,1024);
+        Assert.True(watch.ElapsedMilliseconds >= 1400);
+        Assert.InRange(speed,1L,1153434L);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)),hash);
     }
 
     [Fact]

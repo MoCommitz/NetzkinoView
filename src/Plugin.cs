@@ -70,6 +70,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<IDownloadGrants>(_ => new NetzkinoGrants(() => Plugin.Instance.Configuration.ConfirmDownloadRights));
         services.AddSingleton<IDownloadHost, JellyfinDownloadHost>();
         services.AddSingleton<DownloadQueue>();
+        services.AddSingleton<SubscriptionService>();
         services.AddHostedService(sp => sp.GetRequiredService<DownloadQueue>());
         services.AddHttpClient("NetzkinoView.Transfer", c => c.Timeout = TimeSpan.FromSeconds(30))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler

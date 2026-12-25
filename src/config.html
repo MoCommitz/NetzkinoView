@@ -54,10 +54,21 @@
       #netzkinoConfig .nk-unsure{background:#533c15f5;color:#ffdfa7}
       #netzkinoConfig [hidden]{display:none!important}
       @media(max-width:600px){#nkInfo{display:block}#nkInfo .nk-art{width:38%;margin:0 auto 1em}#nkGrid{gap:1em .75em}}
+      #nkBottom{justify-content:center;margin-top:2em}
+      #nkEntries article{padding:.75em 0;border-top:1px solid #8797ab44;overflow-wrap:anywhere}
+      #nkEntries .nk-bar{margin:.5em 0}
+      #nkCategoryEdit select,#nkCategoryEdit input,#nkWatchForm input,#nkFields select{max-width:100%;box-sizing:border-box}
+      #nkInfo .nk-person{border:0;background:none;color:#39bbdc;padding:0 .5em .25em 0;font:inherit;text-decoration:underline}
+      #nkGrid .nk-fav{color:#ff929a;display:block;font-size:.88em}
+      #nkGrid .nk-mark{display:block;color:#ffcc55;margin:.4em 0}
+      #nkGrid .nk-expiry{display:block;color:#eeaa71;font-size:.88em}
+      #nkInfo .nk-bar{gap:.5em}
+      #nkInfo a,#nkEntries a{color:#39bbdc}
     </style>
     <h1>NetzkinoView</h1>
     <div id="nkTabs" role="tablist" aria-label="NetzkinoView">
       <button role="tab" id="nkTabSearch" aria-controls="nkSearchPanel" aria-selected="true">Filmsuche</button>
+      <button role="tab" id="nkTabLists" aria-controls="nkLists" aria-selected="false" tabindex="-1">Merkliste &amp; Abos</button>
       <button role="tab" id="nkTabQueue" aria-controls="nkQueue" aria-selected="false" tabindex="-1">Downloads</button>
       <button role="tab" id="nkTabAdmin" aria-controls="nkAdmin" aria-selected="false" tabindex="-1">Einstellungen</button>
       <button role="tab" id="nkTabAbout" aria-controls="nkAbout" aria-selected="false" tabindex="-1">Info</button>
@@ -97,6 +108,9 @@
         <label>Stimmen ab<input name="minVotes" type="number" step="1" min="0" max="2147483647" placeholder="z. B. 10000"></label>
         <label>IMDb-Bewertung<select name="ratingStatus"><option value="">Alle Filme</option><option value="rated">Mit Bewertung</option><option value="unknown">Ohne Bewertung</option></select></label>
         <label>API-Abgleich<select name="change"><option value="">Alle Filme</option><option value="new">Zuletzt neu</option><option value="updated">Zuletzt geändert</option><option value="missing">Wiederholt vermisst</option></select></label>
+        <label>Kategorie<select id="nkCategory" name="category"><option value="">Alle Kategorien</option></select></label>
+        <label>Favoriten<select name="favorites"><option value="">Alle Filme</option><option value="true">Nur Favoriten</option></select></label>
+        <label>Merkliste<select name="watchlist"><option value="">Alle Filme</option><option value="true">Nur gemerkte Filme und Abos</option></select></label>
         <label>Genre<select id="nkGenre" name="genre"><option value="">Alle Genres</option></select></label>
         <label>Jahr von<input name="fromYear" type="number" min="1800" max="2200" placeholder="ab"></label>
         <label>Jahr bis<input name="toYear" type="number" min="1800" max="2200" placeholder="bis"></label>
@@ -104,6 +118,8 @@
         <label>Angebot<select name="offer"><option value="">Alle Angebote</option><option value="avod">AVOD</option><option value="svod">SVOD</option><option value="fast">FAST</option></select></label>
         <label>DRM<select name="drm"><option value="">Alle Angaben</option><option value="no">Ohne DRM</option><option value="yes">Mit DRM</option><option value="unknown">Unbekannt</option></select></label>
         <label>Lizenz<select name="license"><option value="">Alle Zeiträume</option><option value="active">Aktuell im Land</option><option value="expiring">Läuft bald aus</option><option value="expired">Abgelaufen</option><option value="unknown">Unbekannt</option></select></label>
+        <button type="button" id="nkSaveFilters">Filter speichern</button>
+        <button type="button" id="nkLoadFilters">Filter laden</button>
       </div>
     </form>
     <div id="nkBar" class="nk-bar">
@@ -113,6 +129,21 @@
       <button class="nk-action" id="nkNext" disabled aria-label="Nächste Seite">→</button>
     </div>
     <div id="nkGrid"></div>
+    <nav id="nkBottom" class="nk-bar" aria-label="Seiten unter den Filmen" hidden>
+      <button class="nk-action" id="nkPrevBottom" disabled aria-label="Vorherige Seite">←</button>
+      <span id="nkPositionBottom"></span>
+      <button class="nk-action" id="nkNextBottom" disabled aria-label="Nächste Seite">→</button>
+    </nav>
+    </section>
+    <section id="nkLists" role="tabpanel" aria-labelledby="nkTabLists" hidden>
+      <h2>Merkliste &amp; Abos</h2>
+      <p>Gemeinsam für alle Administratoren. Auch noch nicht verfügbare Filme lassen sich per IMDb-ID vormerken.</p>
+      <form class="nk-controls nk-bar" id="nkWatchForm">
+        <input id="nkWatchId" aria-label="IMDb-ID" required maxlength="17" pattern="tt[0-9]{1,15}" placeholder="tt0100762">
+        <button type="submit">Merken</button>
+      </form>
+      <p class="nk-muted">Ein Abo startet nach einem vollständigen Katalogabgleich einmalig einen Download, sobald der Film verfügbar und freigegeben ist. Bereits eingereihte Aufträge verwaltest du unter Downloads.</p>
+      <div id="nkEntries"></div>
     </section>
     <section id="nkQueue" role="tabpanel" aria-labelledby="nkTabQueue" hidden>
       <div id="nkSpace" class="nk-muted"></div>
@@ -139,9 +170,11 @@
         Das Plugin prüft anhand des Katalogs, ob der Film DRM-frei, kostenlos und im eingestellten Land aktuell lizenziert ist. Das allein bestätigt keine Speichererlaubnis.</p>
       <div class="nk-controls nk-fields">
         <label>Parallele Downloads<input id="nkParallel" type="number" min="1" max="4" required></label>
-        <label>KiB/s je Download<input id="nkLimit" type="number" min="0" max="1000000" required></label>
+        <label>Mbit/s je Download<input id="nkLimit" type="number" step="any" min="0" max="8192" required></label>
       </div>
-      <p class="nk-muted">0 KiB/s bedeutet unbegrenzt. Das Limit gilt ab dem nächsten Start oder Fortsetzen.</p>
+      <p class="nk-muted">0 Mbit/s bedeutet unbegrenzt. Das Limit gilt ab dem nächsten Start oder Fortsetzen.</p>
+      <button class="nk-action" id="nkLight" type="button">Schonbetrieb einstellen · 1 Download mit 20 Mbit/s</button>
+      <p class="nk-muted">Die Vorgabe wird erst nach dem Speichern wirksam. Die Dateiprüfung bleibt unverändert.</p>
       <label><input id="nkSkipVerify" type="checkbox" aria-describedby="nkSkipHint"> Zweiten SHA-256-Durchlauf überspringen</label>
       <p class="nk-muted" id="nkSkipHint">Spart das erneute Lesen der Datei. Der Hash beim Download, die Größenprüfung und die Medienprüfung bleiben aktiv. Änderungen am Dateiinhalt können unentdeckt bleiben. Gilt ab dem nächsten Start oder Fortsetzen.</p>
       <h2>Katalog und IMDb</h2>
@@ -160,6 +193,13 @@
         <a href="https://developer.imdb.com/non-commercial-datasets/" target="_blank" rel="noopener noreferrer">IMDb-Datensätze</a>
         abrufen. Pro Lauf fallen mehrere hundert MB an. Bitte die Nutzungsbedingungen beachten.</p>
       <button is="emby-button" type="submit" class="raised button-submit block">Speichern</button>
+    </form>
+    <h2>Kategorien benennen</h2>
+    <p class="nk-muted">Eigene Namen gelten für den Kategoriefilter. Zum Zurücksetzen den Namen leeren.</p>
+    <form class="nk-controls nk-bar" id="nkCategoryEdit">
+      <select aria-label="Kategorie bearbeiten" id="nkCategoryId" required></select>
+      <input id="nkCategoryName" maxlength="60" aria-label="Eigener Kategoriename" placeholder="Eigener Name">
+      <button type="submit">Namen speichern</button>
     </form>
     <h2>Lokaler Katalog</h2>
 
@@ -286,7 +326,7 @@
         steps.slice(1).forEach((text,i) => {
           const item = node('li',(i+1) + ' · ' + text);
           if (job.Step === i+1) item.setAttribute('aria-current','step');
-          else if (job.Step > i+1 && job.Events?.some(e => e.Step === i+1)) item.className = 'nk-finished';
+          else if (job.Step > i+1 && !(job.VerificationSkipped && i === 3)) item.className = 'nk-finished';
           flow.append(item);
         });
         box.append(flow);
@@ -306,7 +346,7 @@
         box.append(line);
       }
       box.append(node('div',[mib(job.Bytes),job.Total ? 'von ' + mib(job.Total) : '',
-        job.Speed ? mib(job.Speed) + '/s' : '', running && measurable && done < total ?
+        job.Speed ? (job.Speed * 8 / 1000000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' Mbit/s' : '', running && measurable && done < total ?
           (job.Seconds > 0 ? 'Restzeit im Schritt ca. ' + duration(job.Seconds) : 'Restzeit wird ermittelt …') : '',
         job.Message].filter(Boolean).join(' · '),'nk-muted'));
       function action(name, label) {
@@ -331,9 +371,9 @@
     async function jobs() {
       clearTimeout(downloadTimer);
       const version = ++listRequest;
-      if (!visible || activePanel === 'Admin') return;
+      if (!visible || ['Admin','Lists'].includes(activePanel)) return;
       try {
-        const rows = await api('Downloads');
+        const rows = await api(activePanel === 'About' ? 'Downloads' : 'Downloads?log=false');
         if (version !== listRequest) return;
         byFilm.clear();
         for (const row of rows) if (!byFilm.has(row.FilmId)) byFilm.set(row.FilmId,row);
@@ -356,9 +396,10 @@
             new Date(e.Time).toLocaleString('de-DE') + ' · ' + e.Title + ' · ' + (e.Step ? e.Step + '/6 · ' : '') + e.Text)));
           if (!events.length) el('Log').append(node('li','Noch keine Einträge.'));
         }
-        if (activePanel !== 'SearchPanel') {
+        if (activePanel !== 'SearchPanel' && Date.now() >= nextSpace) {
           const info = await api('Downloads/Info');
           if (version !== listRequest) return;
+          nextSpace = Date.now()+30000;
           el('Version').textContent = 'NetzkinoView ' + info.Version;
           el('Space').textContent = info.FreeBytes == null ? 'Kein Speicherwert verfügbar. Ziel in Einstellungen prüfen.' :
             (info.FreeBytes / 1073741824).toLocaleString('de-DE',{maximumFractionDigits:1}) + ' GiB frei im Ziel · 512 MiB Reserve';
@@ -366,7 +407,7 @@
       } catch { if (version === listRequest && activePanel !== 'SearchPanel') msg('Downloadstatus nicht verfügbar.'); }
       if (version === listRequest && visible) downloadTimer = setTimeout(jobs, activePanel === 'SearchPanel' ? 10000 : 1500);
     }
-    let activePanel = 'SearchPanel';
+    let activePanel = 'SearchPanel', nextSpace = 0;
     const tabs = [...el('Tabs').querySelectorAll('[role=tab]')];
     const byFilm = new Map();
     function badge(b) {
@@ -379,6 +420,8 @@
     }
     function selectPanel(id) {
       activePanel = id;
+      if (id === 'Lists') loadLists();
+      if (id === 'Queue' || id === 'About') nextSpace = 0;
       for (const tab of tabs) {
         const panel = el(tab.getAttribute('aria-controls').slice(2));
         panel.hidden = panel !== el(id);
@@ -399,6 +442,94 @@
         next.click();
       };
     });
+    const validId = id => typeof id === 'string' && /^tt[0-9]{1,15}$/.test(id);
+    let watch = new Map(), categories = [], listSeq = 0;
+    function markCard(b) {
+      b.querySelector('.nk-mark')?.remove();
+      const item = watch.get(b.dataset.imdb);
+      if (item) b.append(node('span',item.Auto ? '★ Abo aktiv' : '★ Gemerkt','nk-mark'));
+    }
+    async function changeList(id,mode) {
+      if (!validId(id)) throw new Error();
+      await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Lists/' + id + '/' + mode)});
+      await loadLists();
+      if (filters.elements.watchlist.value) await browse(current);
+    }
+    function listActions(box,id) {
+      const entry = watch.get(id);
+      const link = node('a','IMDb ↗');
+      link.href = 'https://www.imdb.com/title/' + id + '/';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      box.replaceChildren(link);
+      function add(label,mode) {
+        const button = node('button',label,'nk-action');
+        button.type = 'button';
+        button.onclick = async () => {
+          if (mode === 'auto' && !window.confirm('Für ' + id + ' einmalig automatisch herunterladen, wenn verfügbar? Ich habe die Berechtigung zur dauerhaften Speicherung geprüft.')) return;
+          button.disabled = true;
+          try {
+            await changeList(id,mode);
+            if (box.isConnected) listActions(box,id);
+          } catch {
+            button.disabled = false;
+            box.append(node('span','Änderung fehlgeschlagen. Zielbibliothek und Downloadfreigabe prüfen.'));
+          }
+        };
+        box.append(button);
+      }
+      add(entry ? 'Entfernen' : 'Merken',entry ? 'remove' : 'watch');
+      add(entry?.Auto ? 'Abo beenden' : 'Download abonnieren',entry?.Auto ? 'watch' : 'auto');
+    }
+    async function loadLists() {
+      const seq = ++listSeq;
+      try {
+        const result = await api('Lists');
+        if (seq !== listSeq) return;
+        watch = new Map(result.Items.map(item => [item.Imdb,item]));
+        grid.querySelectorAll('[data-imdb]').forEach(markCard);
+        const entries = el('Entries');
+        entries.replaceChildren();
+        for (const item of watch.values()) {
+          const article = node('article');
+          article.append(node('strong',[item.Title,item.Imdb].filter(Boolean).join(' · ')),
+            node('div',(item.Auto ? 'Abo aktiv · ' : '') + item.Status,'nk-muted'));
+          const actions = node('div',null,'nk-bar');
+          listActions(actions,item.Imdb);
+          article.append(actions);
+          entries.append(article);
+        }
+        if (!watch.size) entries.textContent = 'Noch keine Filme gemerkt.';
+        categories = result.Categories;
+        for (const name of ['Category','CategoryId']) {
+          const select = el(name);
+          const previous = select.value;
+          select.replaceChildren(new Option(name === 'Category' ? 'Alle Kategorien' : 'Kategorie auswählen',''));
+          for (const c of categories) select.add(new Option((c.Label ? c.Label + ' · ' : '') + '#' + c.Id + ' (' + c.Count + ')',c.Id));
+          if (categories.some(c => String(c.Id) === previous)) select.value = previous;
+        }
+      } catch { el('Entries').textContent = 'Merkliste nicht verfügbar.'; }
+    }
+    el('WatchForm').onsubmit = async e => {
+      e.preventDefault();
+      const id = el('WatchId').value.trim();
+      if (watch.has(id)) return msg('Diese IMDb-ID ist bereits auf der Merkliste.');
+      try { await changeList(id,'watch'); el('WatchId').value = ''; msg('Film gemerkt.'); }
+      catch { msg('IMDb-ID konnte nicht gespeichert werden.'); }
+    };
+    el('CategoryId').onchange = () => {
+      el('CategoryName').value = categories.find(c => String(c.Id) === el('CategoryId').value)?.Label || '';
+    };
+    el('CategoryEdit').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Lists/Category/' + el('CategoryId').value),
+          contentType:'application/json',data:JSON.stringify(el('CategoryName').value.trim())});
+        await loadLists();
+        msg('Kategoriename gespeichert.');
+      } catch { msg('Kategoriename konnte nicht gespeichert werden.'); }
+    };
+    el('Light').onclick = () => { el('Parallel').value = 1; el('Limit').value = 20; };
     async function eligibility(f, info) {
       const status = node('p','Speicherfreigabe wird geprüft …','nk-muted');
       info.append(status);
@@ -445,8 +576,50 @@
       for (const [label,value] of lines) {
         if (!value) continue;
         const line = node('div');
-        line.append(node('strong',label + '  '),document.createTextNode(value));
+        line.append(node('strong',label + '  '));
+        if (label === 'Besetzung' || label === 'Regie') {
+          const names = label === 'Besetzung' ? f.Stars : [f.Director];
+          for (const name of new Set(names)) {
+            const person = node('button',name,'nk-person');
+            person.type = 'button';
+            person.onclick = () => {
+              el('Detail').close();
+              selectPanel('SearchPanel');
+              filters.reset();
+              filters.elements.search.value = name;
+              browse();
+            };
+            line.append(person);
+          }
+        } else line.append(document.createTextNode(value));
         info.append(line);
+      }
+      const controls = node('div',null,'nk-bar');
+      const favorite = node('button',f.Favorite ? '♥ Favorit entfernen' : '♡ Als Favorit speichern','nk-action');
+      favorite.type = 'button';
+      favorite.onclick = async () => {
+        favorite.disabled = true;
+        try {
+          await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Lists/Favorite/' + f.Id + '/' + !f.Favorite)});
+          f.Favorite = !f.Favorite;
+          favorite.textContent = f.Favorite ? '♥ Favorit entfernen' : '♡ Als Favorit speichern';
+          await browse(current);
+        } catch { controls.append(node('span','Favorit konnte nicht gespeichert werden.')); }
+        finally { favorite.disabled = false; }
+      };
+      controls.append(favorite);
+      if (typeof f.Slug === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(f.Slug)) {
+        const link = node('a','Netzkino ↗');
+        link.href = 'https://www.netzkino.de/details/' + f.Slug;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        controls.append(link);
+      }
+      info.append(controls);
+      if (validId(f.Imdb)) {
+        const actions = node('div',null,'nk-bar');
+        listActions(actions,f.Imdb);
+        info.append(actions);
       }
       el('Info').replaceChildren(poster(f,true),info);
       eligibility(f,info);
@@ -459,6 +632,15 @@
       b.append(poster(f,false),node('strong',f.Title),
         node('span',[f.Year || 'o. J.',f.Genres[0],f.Fsk == null ? null : 'FSK ' + f.Fsk].filter(Boolean).join(' · '),'nk-muted'));
       if (imdbEnabled) b.append(node('span',score(f),f.Rating == null ? 'nk-muted' : 'nk-score'));
+      if (f.Favorite) b.append(node('span','♥ Favorit','nk-fav'));
+      if (f.License === 'expiring' && f.End) {
+        const days = Math.ceil((f.End-Date.now())/86400000);
+        if (days > 0) b.append(node('span',days === 1 ? 'Noch bis zu 24 Stunden' : 'Noch ca. ' + days + ' Tage','nk-expiry'));
+      }
+      if (validId(f.Imdb)) {
+        b.dataset.imdb = f.Imdb;
+        markCard(b);
+      }
       b.dataset.film = f.Id;
       badge(b);
       b.onclick = () => show(f);
@@ -473,6 +655,7 @@
       el('Toggle').textContent = count ? 'Filter (' + count + ')' : 'Filter';
       params.set('page',number);
       el('Prev').disabled = el('Next').disabled = true;
+      el('Bottom').hidden = true;
       el('Position').textContent = '';
       el('Count').textContent = 'Filme werden geladen …';
       try {
@@ -489,7 +672,10 @@
           'Keine Treffer. Filter ändern oder Katalog importieren.') + ' · ' + data.Country + ' · Warnfrist ' + data.Days + ' Tage';
         el('Position').textContent = current + ' / ' + data.Pages;
         el('Prev').disabled = current === 1;
-        el('Next').disabled = current >= data.Pages;
+        el('Next').disabled = el('NextBottom').disabled = current >= data.Pages;
+        el('PrevBottom').disabled = el('Prev').disabled;
+        el('PositionBottom').textContent = el('Position').textContent;
+        el('Bottom').hidden = data.Pages <= 1;
         observer?.disconnect();
         observer = window.IntersectionObserver ? new IntersectionObserver(entries => {
           for (const entry of entries) if (entry.isIntersecting) {
@@ -526,6 +712,29 @@
           || 'Keine gültigen Filmdaten erhalten. Link prüfen oder später erneut versuchen.';
       } finally { el('AddLink').disabled = false; }
     };
+    const filterKey = 'NetzkinoView.filters.' + guid;
+    el('SaveFilters').onclick = () => {
+      try {
+        const data = new FormData(filters);
+        data.delete('search');
+        localStorage.setItem(filterKey,new URLSearchParams(data).toString());
+        msg('Filter und Sortierung in diesem Browser gespeichert.');
+      } catch { msg('Browserspeicher nicht verfügbar.'); }
+    };
+    el('LoadFilters').onclick = () => {
+      try {
+        const data = localStorage.getItem(filterKey);
+        if (!data) return msg('Noch keine Filter gespeichert.');
+        for (const [key,value] of new URLSearchParams(data)) {
+          const field = filters.elements.namedItem(key);
+          if (!field || field.disabled || key === 'search') continue;
+          if (field.options && ![...field.options].some(o => o.value === value && !o.disabled)) continue;
+          field.value = value;
+        }
+        msg('Filter geladen.');
+        browse();
+      } catch { msg('Filter konnten nicht geladen werden.'); }
+    };
     filters.oninput = schedule;
     filters.onreset = schedule;
     filters.onsubmit = e => { e.preventDefault(); browse(); };
@@ -533,7 +742,8 @@
       el('Fields').hidden = !el('Fields').hidden;
       el('Toggle').setAttribute('aria-expanded',String(!el('Fields').hidden));
     };
-    for (const [name,step] of [['Prev',-1],['Next',1]]) el(name).onclick = () => {
+    for (const [name,step] of [['Prev',-1],['Next',1],['PrevBottom',-1],['NextBottom',1]]) el(name).onclick = () => {
+      clearTimeout(timer);
       browse(current + step);
       el('Bar').scrollIntoView({block:'center'});
     };
@@ -676,6 +886,7 @@
       }).catch(() => { el('Library').textContent = 'Bibliotheksstatus nicht verfügbar.'; });
       if (!s.Films && activePanel === 'SearchPanel') selectPanel('Admin');
       imdbStatus();
+      await loadLists();
       await browse();
       const last = s.LastImport ? new Date(s.LastImport).toLocaleString() : 'noch keiner';
       el('Stats').textContent = s.Films + ' Filme · ' + s.Categories + ' Kategorien · ' +
@@ -692,7 +903,7 @@
       try {
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Parallel').value = c.ParallelDownloads || 1;
-        el('Limit').value = c.LimitKiB || 0;
+        el('Limit').value = ((c.LimitKiB || 0) * 8192 / 1000000).toFixed(6).replace(/\.?0+$/, '');
         el('SkipVerify').checked = c.SkipDownloadVerification === true;
         el('Country').value = c.Country;
         el('Days').value = c.ExpiryDays;
@@ -716,7 +927,7 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         c.Country = el('Country').value.toUpperCase();
         c.ParallelDownloads = Number(el('Parallel').value);
-        c.LimitKiB = Number(el('Limit').value);
+        c.LimitKiB = Math.round(Number(el('Limit').value)*1000000/8192);
         c.SkipDownloadVerification = el('SkipVerify').checked;
         c.ExpiryDays = Number(el('Days').value);
         if (!el('Target').disabled) c.DownloadTarget = el('Target').value;

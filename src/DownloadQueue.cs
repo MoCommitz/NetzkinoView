@@ -16,8 +16,15 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public string? Requested;
         public long Speed;
+        public DownloadJob? Snapshot;
     }
     private readonly Dictionary<Guid, Transfer> _active = new();
+    public DownloadJob Current(DownloadJob saved)
+    {
+        lock (_gate)
+            return _active.TryGetValue(saved.Id, out var transfer) &&
+                Volatile.Read(ref transfer.Snapshot) is { } live && live.State == saved.State ? live : saved;
+    }
     public long Speed(Guid id)
     {
         lock (_gate) return _active.TryGetValue(id, out var transfer) ? Interlocked.Read(ref transfer.Speed) : 0;
@@ -66,15 +73,17 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         return (DownloadPolicy.Source(film.Streaming!), paths, film);
     }
 
-    public Guid Enqueue(long id, Guid owner)
+    public Guid Enqueue(long id, Guid owner, string? subscription = null, string? expectedTarget = null)
     {
         var film = catalog.DownloadFilm(id) ?? throw new InvalidOperationException();
         var job = new DownloadJob(Guid.NewGuid(), id, owner, host.Selected, film.Title,
             Identity(film), DateTimeOffset.UtcNow.ToString("O"));
+        if (subscription != null && (subscription != film.Imdb || expectedTarget != job.Target))
+            throw new InvalidOperationException();
         Resolve(job);
         lock (_gate)
         {
-            catalog.SaveJob(job.Record("Eingereiht"), true);
+            catalog.SaveJob(job.Record(subscription == null ? "Eingereiht" : "Über IMDb-Abo eingereiht"), true, subscription);
             _wake.Writer.TryWrite(true);
         }
         return job.Id;
@@ -214,7 +223,8 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
         long stepStart = 0;
         ProgressEstimate estimate = new();
         bool prefix = false;
-        void Save(DownloadJob next, long speed = 0)
+        long lastWrite = -5000;
+        void Save(DownloadJob next, long speed = 0, bool progressOnly = false)
         {
             var elapsed = clock.ElapsedMilliseconds;
             var readingPrefix = next.Step == 2 && next.Hashed < next.Bytes;
@@ -229,8 +239,13 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
             }
             next = next with { Started = started, ActiveMs = previousMs + elapsed, StepMs = elapsed - stepStart,
                 SampledAt = DateTimeOffset.UtcNow, RemainingSeconds = remaining };
-            catalog.SaveJob(next);
+            if (!progressOnly || elapsed - lastWrite >= 5000)
+            {
+                catalog.SaveJob(next);
+                lastWrite = elapsed;
+            }
             job = next;
+            Volatile.Write(ref transfer.Snapshot, next);
             Interlocked.Exchange(ref transfer.Speed, speed);
         }
         void Step(int number, string text)
@@ -245,7 +260,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
             Step(4, "SHA-256 der Datei prüfen");
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             await using var file = File.OpenRead(path);
-            await MediaTransfer.AppendFileAsync(file, hash, n => Save(job with { Hashed = n }), token);
+            await MediaTransfer.AppendFileAsync(file, hash, n => Save(job with { Hashed = n }, progressOnly: true), token);
             return Convert.ToHexString(hash.GetHashAndReset());
         }
         try
@@ -277,7 +292,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                         Step(2, attempt == 0 ? "Download und SHA-256" : $"Download und SHA-256 · Versuch {attempt + 1}");
                         hash = await MediaTransfer.CopyAsync(client, source, paths, job, (next, speed) =>
                         {
-                            Save(next, speed);
+                            Save(next, speed, progressOnly: speed > 0 || next.Hashed < next.Bytes);
                             if (DownloadPolicy.Blocked(film, host.Country, DateTimeOffset.UtcNow, grants) != null)
                                 throw new InvalidOperationException();
                         }, token, Math.Clamp(host.LimitKiB, 0, 1000000));

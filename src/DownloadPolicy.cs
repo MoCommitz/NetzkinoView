@@ -138,16 +138,16 @@ public sealed record DownloadPaths(string Root, string Stage, string Folder, str
                 throw new IOException("Verknüpfungen sind nicht zulässig.");
     }
 
-    public static long Available(string path)
-    {
-        var volume = DriveInfo.GetDrives().Where(d => Inside(d.Name, path))
+    public static DriveInfo Volume(string path) =>
+        DriveInfo.GetDrives().Where(d => Inside(d.Name, path))
             .OrderByDescending(d => d.Name.Length).FirstOrDefault() ?? throw new IOException();
-        return volume.AvailableFreeSpace;
-    }
+    public static long Available(string path) => Volume(path).AvailableFreeSpace;
 
-    public static void CheckSpace(string path, long required)
+    public static void CheckSpace(string path, long required) => CheckSpace(Volume(path), required);
+
+    public static void CheckSpace(DriveInfo volume, long required)
     {
-        if (required < 0 || Available(path) - 512L * 1024 * 1024 < required)
+        if (required < 0 || volume.AvailableFreeSpace - 512L * 1024 * 1024 < required)
             throw new IOException("Zu wenig Speicherplatz.");
     }
 

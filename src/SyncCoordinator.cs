@@ -10,7 +10,8 @@ namespace Jellyfin.Plugin.NetzkinoView;
 
 public sealed record SyncRun(string Id, Task<string> Completion);
 
-public sealed class SyncCoordinator(Catalog catalog, NetzkinoClient client, ILogger<SyncCoordinator> logger)
+public sealed class SyncCoordinator(Catalog catalog, NetzkinoClient client, ILogger<SyncCoordinator> logger,
+    SubscriptionService? subscriptions = null)
     : IHostedService
 {
     private readonly object _gate = new();
@@ -99,6 +100,12 @@ public sealed class SyncCoordinator(Catalog catalog, NetzkinoClient client, ILog
 
             var state = posts.Count == 0 ? "Failed" : results.Any(r => r.Error != null) ? "Partial" : "Success";
             catalog.FinishSync(id, state, posts, results, token);
+            if (state == "Success" && subscriptions != null)
+            {
+                // A failed subscription check must not roll back a committed catalog.
+                try { subscriptions.Check(posts, token); }
+                catch (Exception ex) { logger.LogWarning("NetzkinoView: Abo-Prüfung unterbrochen ({Type})", ex.GetType().Name); }
+            }
             logger.LogInformation("NetzkinoView {Run}: {State}, {Count} Filme", id, state, posts.Count);
             return state;
         }

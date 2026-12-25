@@ -8,21 +8,33 @@ const path = require('node:path');
   try {
     for (const width of [1280, 360]) {
       const p = await browser.newPage({ viewport: { width, height: 800 } });
-      p.setDefaultTimeout(4000);
+      p.setDefaultTimeout(8000);
       const errors = [];
       p.on('pageerror', e => errors.push(e.message));
-      await p.route('**/*', route => route.abort());
+      await p.route('**/*', route => route.request().url()==='https://test.invalid/' ?
+        route.fulfill({contentType:'text/html',body:'<html></html>'}) : route.abort());
+      await p.goto('https://test.invalid/');
       await p.setContent(fs.readFileSync(path.join(__dirname, '../src/config.html'), 'utf8'));
       await p.evaluate(() => {
         const canvas = document.createElement('canvas');
         const image = canvas.toDataURL('image/jpeg').split(',')[1];
         let run = null;
         let job = null;
+        const entries = new Map();
+        let label = '';
         let library = {Completed:null,Exact:0,Possible:0,Unchecked:25,Scanned:0};
         let config = { Country:'DE', ExpiryDays:30, EnableImdb:false };
         let state = 'Idle';
         window.ApiClient = {
           ajax: async ({url,data}) => {
+            if (url.includes('/Lists/Favorite/')) return;
+            if (url.endsWith('Lists/Category/42')) { label = JSON.parse(data); return; }
+            if (url.includes('/Lists/')) {
+              const [Imdb,mode] = url.split('/').slice(-2);
+              if (mode === 'remove') entries.delete(Imdb);
+              else entries.set(Imdb,{Imdb,Auto:mode==='auto',Status:'Gemerkt'});
+              return;
+            }
             if (url.endsWith('/ImportLink') && JSON.parse(data) === 'https://www.netzkino.de/details/ice-storm')
               return {Id:1,Title:'Ice Storm',Genres:[],Stars:[],Offers:[]};
             if (url.includes('/Downloads/')) {
@@ -48,11 +60,12 @@ const path = require('node:path');
           getPluginConfiguration: async () => ({...config}),
           updatePluginConfiguration: async (_, settings) => { config = settings; },
           getJSON: async url => {
-            if (url.endsWith('Downloads/Info')) return {Version:'0.7.0.0',FreeBytes:1073741824};
+            if (url.endsWith('Lists')) return {Items:[...entries.values()],Categories:[{Id:42,Label:label,Count:4}]};
+            if (url.endsWith('Downloads/Info')) return {Version:'0.8.0.0',FreeBytes:1073741824};
             if (url.includes('Downloads/Size/')) return {Bytes:10485760};
             if (url.endsWith('Downloads/Targets')) return [{Key:'test',Label:'Filme'}];
             if (url.includes('Downloads/Eligibility/')) return {Allowed:config.ConfirmDownloadRights && url.endsWith('/2'),Reason:'Keine bestätigte Freigabe.'};
-            if (url.endsWith('Downloads')) return job ? [{...job,...window.phase}] : [];
+            if (url.endsWith('Downloads') || url.endsWith('Downloads?log=false')) return job ? [{...job,...window.phase}] : [];
             if (url.endsWith('Library')) return {Running:false,Data:library};
             if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
             if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
@@ -64,7 +77,7 @@ const path = require('node:path');
             const n = query.has('search') ? 0 : query.has('genre') ? 1 : 25;
             return { Page:page, Pages:n===25?2:1, Total:n, Genres:['Drama'], Country:'DE', Days:30,
               Items:Array.from({ length:page===2?1:Math.min(n,24) }, (_,i) => ({
-                Title:'Film ' + i, Id:i+1, HasPoster:true, Year:2001, Fsk:0, Genres:['Drama'],
+                Title:'Film ' + i, Imdb:'tt10000'+i, Id:i+1, HasPoster:true, Year:2001, Fsk:0, Genres:['Drama'],
                 LibraryMatch:library.Completed ? ['exact','possible'][i] || 'none' : 'unchecked',
                 ...(config.EnableImdb && !i ? {Rating:7.8, Votes:12345, Minutes:102, OriginalTitle:'Original'} : {}),
                 Stars:['Clara'], Offers:['avod'], License:'active', Description:'<b>Text</b>' })) };
@@ -85,14 +98,21 @@ const path = require('node:path');
       await cards.nth(1).getByText('Titel + Jahr?').waitFor();
       assert.equal(await p.locator('#nkImdbPanel').isVisible(),false);
       await p.click('#nkTabAdmin');
+      await p.selectOption('#nkCategoryId','42');
+      await p.fill('#nkCategoryName','Klassiker');
+      await p.click('#nkCategoryEdit button');
+      await p.getByText('Kategoriename gespeichert.').waitFor();
+      await p.click('#nkLight');
+      assert.equal(await p.inputValue('#nkLimit'),'20');
       await p.selectOption('#nkTarget','test');
       assert.equal(await p.isChecked('#nkConfirmDownloadRights'),false);
       await p.check('#nkConfirmDownloadRights');
       assert.equal(await p.isChecked('#nkSkipVerify'),false);
       await p.check('#nkSkipVerify');
       await p.check('#nkEnableImdb');
-      await p.click('#nkSettings button');
+      await p.click('#nkSettings button[type=submit]');
       await p.getByText('Einstellungen gespeichert.').waitFor();
+      assert.equal(await p.evaluate(async () => (await ApiClient.getPluginConfiguration()).LimitKiB),2441);
       assert.equal(await p.evaluate(async () => (await ApiClient.getPluginConfiguration()).SkipDownloadVerification),true);
       assert.equal(await p.locator('[name=sort]').inputValue(),'votes');
       await p.click('#nkImdbStart');
@@ -102,6 +122,10 @@ const path = require('node:path');
       await p.click('#nkTabSearch');
       await cards.first().getByText(/7,8.*12\.345 Stimmen/).waitFor();
       await cards.first().click();
+      await p.getByText('♡ Als Favorit speichern').click();
+      await p.getByText('♥ Favorit entfernen').waitFor();
+      await p.locator('#nkInfo').getByText('Merken',{exact:true}).click();
+      await p.locator('#nkInfo').getByText('Entfernen',{exact:true}).waitFor();
       assert.ok(await p.locator('#nkDetail').isVisible());
       assert.equal(await p.locator('#nkInfo p:not(.nk-muted)').textContent(),'<b>Text</b>');
       assert.match(await p.locator('#nkInfo').textContent(),/102 min/);
@@ -119,7 +143,7 @@ const path = require('node:path');
       await p.getByText(/Aktiv: 00:01:0\d · Schritt: 00:00:1\d/).waitFor();
       await p.getByText(/Restzeit im Schritt ca. 00:00:09/).waitFor();
       await p.getByText(/1 GiB frei/).waitFor();
-      await p.locator('#nkJobs').getByText(/1 MiB\/s/).waitFor();
+      await p.locator('#nkJobs').getByText(/8,39 Mbit\/s/).waitFor();
       await p.evaluate(() => { window.phase = {Step:3,Speed:0,Bytes:10485760}; });
       await p.locator('#nkJobs').getByText('3/6 · Medienprüfung').waitFor();
       assert.equal(await p.locator('#nkJobs progress').getAttribute('value'),null);
@@ -138,14 +162,36 @@ const path = require('node:path');
       await p.locator('#nkJobs').getByText('Abbrechen',{exact:true}).click();
       await p.locator('#nkHistory').getByText(/Abgebrochen/).waitFor();
       await p.click('#nkTabAbout');
-      await p.getByText('NetzkinoView 0.7.0.0').waitFor();
+      await p.getByText('NetzkinoView 0.8.0.0').waitFor();
       await p.locator('#nkLog').getByText(/2\/6 · Download/).waitFor();
       await p.keyboard.press('ArrowRight');
       await cards.nth(1).getByText('Abgebrochen').waitFor();
+      await p.click('#nkTabLists');
+      await p.fill('#nkWatchId','tt0100762');
+      await p.click('#nkWatchForm button');
+      const saved = p.locator('#nkEntries article').filter({hasText:'tt0100762'});
+      p.once('dialog', d=>d.accept());
+      await saved.getByText('Download abonnieren').click();
+      await saved.getByText('Abo beenden').click();
+      await saved.getByText('Download abonnieren').waitFor();
+      await saved.getByText('Entfernen').click();
+      await saved.waitFor({state:'detached'});
+      await p.click('#nkTabSearch');
+      await p.click('#nkNextBottom');
+      await p.waitForFunction(() => document.querySelector('#nkPositionBottom').textContent === '2 / 2');
+      assert.equal(await p.isDisabled('#nkNextBottom'),true);
+      await p.click('#nkPrevBottom');
+      await p.waitForFunction(() => document.querySelector('#nkPosition').textContent === '1 / 2');
       await p.click('#nkNext');
       await p.waitForFunction(() => document.querySelector('#nkPosition').textContent === '2 / 2');
       assert.equal(await cards.count(),1);
       await p.click('#nkToggle');
+      await p.selectOption('#nkCategory','42');
+      await p.waitForFunction(() => window.lastQuery.get('category') === '42');
+      await p.click('#nkSaveFilters');
+      await p.selectOption('#nkCategory','');
+      await p.click('#nkLoadFilters');
+      assert.equal(await p.inputValue('#nkCategory'),'42');
       await p.selectOption('[name=library]', 'hide');
       await p.waitForFunction(() => window.lastQuery.get('library') === 'hide');
       await p.fill('[name=minVotes]', '10000');

@@ -46,10 +46,10 @@ public sealed class DownloadsController(Catalog catalog, DownloadQueue queue, ID
     }
 
     [HttpGet]
-    public IActionResult List()
+    public IActionResult List([FromQuery] bool log = true)
     {
         if (!catalog.Ready) return StatusCode(503);
-        return Ok(catalog.Jobs().Concat(catalog.Jobs(true)).Select(j =>
+        return Ok(catalog.Jobs().Select(queue.Current).Concat(catalog.Jobs(true)).Select(j =>
         {
             var speed = queue.Speed(j.Id);
             var running = j.State is "Running" or "Indexing" or "Finalizing";
@@ -57,7 +57,8 @@ public sealed class DownloadsController(Catalog catalog, DownloadQueue queue, ID
                 ? Math.Max(0, (long)(DateTimeOffset.UtcNow - j.SampledAt.Value).TotalMilliseconds) : 0L;
             return new
             {
-                j.Id, j.FilmId, j.Title, j.Step, j.Hashed, j.Events, j.ChecksumMismatch, j.Quality, j.Digest, j.State, j.Bytes, j.Total, j.Message, j.Created,
+                j.Id, j.FilmId, j.Title, j.Step, j.Hashed, Events = log ? j.Events : null,
+                j.ChecksumMismatch, j.Quality, j.Digest, j.State, j.Bytes, j.Total, j.Message, j.Created,
                 j.Started, j.VerificationSkipped, ActiveMs = j.ActiveMs + sinceSample, StepMs = j.StepMs + sinceSample,
                 Speed = speed, Seconds = running && sinceSample < 5000 ? j.RemainingSeconds : null
             };
