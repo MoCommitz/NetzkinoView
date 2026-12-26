@@ -50,6 +50,47 @@ public sealed class ImdbTests : IDisposable
         _db.Browse(query, new PluginConfiguration { EnableImdb = true }, DateTimeOffset.UtcNow);
 
     [Fact]
+    public async Task WatchOnlyIdsAreIdentifiedWithoutANetzkinoEntry()
+    {
+        _db.SetSubscription("tt001",Guid.NewGuid(),"auto","test");
+        Assert.Equal(1,_db.ImdbStatus().Titles);
+        await Enrich();
+        var item = Assert.Single(_db.Subscriptions(true));
+        Assert.Null(item.FilmId);
+        Assert.Equal("Été",item.ImdbTitle);
+        Assert.Equal(2004,item.Year);
+        Assert.Equal(12345L,item.Votes);
+        Assert.Null(Assert.Single(_db.Subscriptions()).ImdbTitle);
+    }
+
+    [Fact]
+    public async Task AddingAnEntryMidImportDoesNotDiscardOtherTitles()
+    {
+        await Import();
+        await _db.EnrichAsync((titles,_) =>
+        {
+            titles["tt001"].OriginalTitle = "Test";
+            _db.SetSubscription("tt004",Guid.NewGuid(),"auto","test");
+            return Task.CompletedTask;
+        },default);
+        Assert.False(Assert.Single(_db.Subscriptions(true)).LookedUp);
+        Assert.Equal("Test",Find(new(){FilmId=1}).Items.Single().OriginalTitle);
+    }
+
+    [Fact]
+    public async Task PopularityBalancesRatingsAndVotesAndExcludesUnknownsFromFilter()
+    {
+        await Import();
+        await Enrich();
+        var ranked = Find(new() { Sort="popular" });
+        Assert.Equal("tt001",ranked.Items[0].Imdb);
+        Assert.Equal("tt002",ranked.Items[2].Imdb);
+        Assert.Null(ranked.Items[^1].Popularity);
+        Assert.Equal(2,Find(new() { MinPopularity=6.5 }).Total);
+        Assert.Equal(3,Find(new() { MinPopularity=0 }).Total);
+    }
+
+    [Fact]
     public async Task RelevantIdsOnlyAndNoOverwrites()
     {
         await Import();

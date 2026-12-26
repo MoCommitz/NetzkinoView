@@ -102,7 +102,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 return;
             }
             if (job.State == "IndexPending" && action == "index")
-                job = job with { State = "Indexing", Owner = owner };
+                job = job with { State = "Indexing", Owner = owner, IndexAfter = null };
             else if (job.State is "Paused" or "Failed" && !job.ChecksumMismatch && action == "resume")
             {
                 job = job with { Owner = owner, State = "Queued" };
@@ -173,12 +173,55 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
             {
                 var current = catalog.Jobs().FirstOrDefault(j => j.Id == pending.Id);
                 if (current is not { State: "IndexPending", Step: 6 } || current.Destination != pending.Destination) return;
-                catalog.SaveJob((current with { State = "Done", Message = null }).Record("In Jellyfin gefunden"));
+                catalog.SaveJob((current with { State = "Done", Message = null, IndexAfter = null }).Record("In Jellyfin gefunden"));
             }
         }
         catch (Exception ex)
         {
             logger.LogDebug("NetzkinoView: Bibliotheksstatus {Id} nicht verfügbar ({Type})", pending.Id, ex.GetType().Name);
+        }
+    }
+
+    private void FlushDeferred(DownloadJob[] pending, DateTimeOffset now)
+    {
+        foreach (var group in pending.Where(j => j.IndexAfter <= now).GroupBy(j => j.Target))
+        {
+            try
+            {
+                var ready = new List<DownloadJob>();
+                foreach (var job in group)
+                {
+                    try
+                    {
+                        if (host.IsIndexed(PublishedPath(job))) Reconcile(job);
+                        else ready.Add(job);
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        FinishDeferred(job,null,"Datei, Ziel oder Berechtigung prüfen.");
+                    }
+                }
+                if (ready.Count == 0) continue;
+                var folder = ready.Count == 1 ? Path.GetDirectoryName(ready[0].Destination!)! : Target(group.Key).Root;
+                var next = catalog.ReserveIndex(group.Key,now,host.LibraryIntervalMinutes);
+                if (next == null) host.NotifyFolder(folder);
+                foreach (var job in ready)
+                    FinishDeferred(job,next,next == null ? "Bibliotheksaktualisierung angefordert." : "Bibliotheksaktualisierung vorgemerkt.");
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("NetzkinoView: Sammelaktualisierung {Type}",ex.GetType().Name);
+            }
+        }
+    }
+
+    private void FinishDeferred(DownloadJob job, DateTimeOffset? next, string message)
+    {
+        lock (_gate)
+        {
+            var current = catalog.Jobs().FirstOrDefault(j => j.Id == job.Id);
+            if (current?.State != "IndexPending" || current.IndexAfter != job.IndexAfter) return;
+            catalog.SaveJob((current with { IndexAfter = next, Message = message }).Record(message));
         }
     }
 
@@ -204,7 +247,15 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
                     continue;
                 }
-                if (pending.Length == 0)
+                var now = DateTimeOffset.UtcNow;
+                var due = pending.Min(j => j.IndexAfter);
+                if (due <= now)
+                {
+                    FlushDeferred(pending,now);
+                    nextCheck = now.AddMinutes(1);
+                    checkDelay = 1;
+                }
+                else if (pending.Length == 0)
                 {
                     nextCheck = DateTimeOffset.MinValue;
                     checkDelay = 1;
@@ -219,6 +270,7 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                     nextCheck = DateTimeOffset.UtcNow.AddMinutes(checkDelay);
                     checkDelay = Math.Min(15, checkDelay * 2);
                 }
+                if (due > now && due < nextCheck) nextCheck = due.Value;
                 using var wake = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 if (tasks.Count > 0) wake.CancelAfter(TimeSpan.FromSeconds(3));
                 else if (pending.Length > 0)
@@ -419,7 +471,17 @@ public sealed class DownloadQueue(Catalog catalog, IDownloadHost host, IDownload
                 Save(job with { State = "Indexing" });
             }
             Step(6, "Jellyfin-Bibliothek aktualisieren");
-            if (!await host.IndexAsync(job.Destination!, token)) throw new IOException();
+            if (!host.IsIndexed(job.Destination!))
+            {
+                var next = catalog.ReserveIndex(job.Target,DateTimeOffset.UtcNow,host.LibraryIntervalMinutes);
+                if (next != null)
+                {
+                    const string message = "Bibliotheksaktualisierung vorgemerkt.";
+                    Save((job with { State = "IndexPending", Message = message, IndexAfter = next }).Record(message));
+                    return;
+                }
+                if (!await host.IndexAsync(job.Destination!, token)) throw new IOException();
+            }
             Save((job with { State = "Done", Message = null }).Record("Abgeschlossen"));
         }
         catch (Exception ex)

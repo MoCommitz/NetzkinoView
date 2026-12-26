@@ -32,7 +32,7 @@ const path = require('node:path');
             if (url.includes('/Lists/')) {
               const [Imdb,mode] = url.split('/').slice(-2);
               if (mode === 'remove') entries.delete(Imdb);
-              else entries.set(Imdb,{Imdb,Auto:mode==='auto',Status:'Gemerkt'});
+              else entries.set(Imdb,{Imdb,Auto:mode==='auto',Status:'Wartet',ImdbTitle:'Testfilm',Year:1989});
               return;
             }
             if (url.endsWith('/ImportLink') && JSON.parse(data) === 'https://www.netzkino.de/details/ice-storm')
@@ -66,7 +66,7 @@ const path = require('node:path');
             if (url.includes('Downloads/Size/')) return {Bytes:10485760};
             if (url.endsWith('Downloads/Targets')) return [{Key:'test',Label:'Filme'}];
             if (url.includes('Downloads/Eligibility/')) return {Allowed:config.ConfirmDownloadRights && url.endsWith('/2'),Reason:'Keine bestätigte Freigabe.'};
-            if (url.endsWith('Downloads') || url.endsWith('Downloads?log=false')) return job ? [{...job,...window.phase}] : [];
+            if (url.endsWith('Downloads') || url.endsWith('Downloads?log=false')) return job ? [{...job,...window.phase},...(window.extraJobs || [])] : [];
             if (url.endsWith('Library')) return {Running:false,Data:library};
             if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
             if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
@@ -99,6 +99,8 @@ const path = require('node:path');
       await cards.nth(1).getByText('Titel + Jahr?').waitFor();
       assert.equal(await p.locator('#nkImdbPanel').isVisible(),false);
       await p.click('#nkTabAdmin');
+      assert.equal(await p.inputValue('#nkIndexMinutes'),'30');
+      await p.fill('#nkIndexMinutes','45');
       await p.selectOption('#nkCategoryId','42');
       await p.fill('#nkCategoryName','Klassiker');
       await p.click('#nkCategoryEdit button');
@@ -113,6 +115,7 @@ const path = require('node:path');
       await p.check('#nkEnableImdb');
       await p.click('#nkSettings button[type=submit]');
       await p.getByText('Einstellungen gespeichert.').waitFor();
+      assert.equal(await p.evaluate(async () => (await ApiClient.getPluginConfiguration()).LibraryIntervalMinutes),45);
       assert.equal(await p.evaluate(async () => (await ApiClient.getPluginConfiguration()).LimitKiB),2441);
       assert.equal(await p.evaluate(async () => (await ApiClient.getPluginConfiguration()).VerifyDownloadSha256),true);
       assert.equal(await p.locator('[name=sort]').inputValue(),'votes');
@@ -125,8 +128,8 @@ const path = require('node:path');
       await cards.first().click();
       await p.getByText('♡ Als Favorit speichern').click();
       await p.getByText('♥ Favorit entfernen').waitFor();
-      await p.locator('#nkInfo').getByText('Merken',{exact:true}).click();
-      await p.locator('#nkInfo').getByText('Entfernen',{exact:true}).waitFor();
+      await p.locator('#nkInfo').getByText('Download abonnieren',{exact:true}).click();
+      await p.locator('#nkInfo').getByText('Abo entfernen',{exact:true}).waitFor();
       assert.ok(await p.locator('#nkDetail').isVisible());
       assert.equal(await p.locator('#nkInfo p:not(.nk-muted)').textContent(),'<b>Text</b>');
       assert.match(await p.locator('#nkInfo').textContent(),/102 min/);
@@ -148,6 +151,25 @@ const path = require('node:path');
       await p.getByText(/Restzeit im Schritt ca. 00:00:09/).waitFor();
       await p.getByText(/1 GiB frei/).waitFor();
       await p.locator('#nkJobs').getByText(/8,39 Mbit\/s/).waitFor();
+      await p.evaluate(() => {
+        window.phase.Title = 'Die Kinder des Monsieur Mathieu';
+        window.extraJobs = [
+          {Id:'paused',Title:'Sharknado',State:'Paused',Step:2,Bytes:5242880,Total:10485760,VerificationSkipped:true},
+          {Id:'waiting',Title:'Time to Kill',State:'Queued',Bytes:0},
+          {Id:'failed',Title:'Ein ungewöhnlich langer Filmtitel mit mehreren Teilen',State:'Failed',
+            Step:4,Bytes:10485760,Total:10485760,Hashed:10485760,Digest:'A'.repeat(64),Message:'Datei prüfen.'}
+        ];
+      });
+      await p.locator('#nkJobs article[data-state=Failed]').waitFor();
+      assert.ok(await p.locator('#nkJobs article').evaluateAll(cards => cards.length===4 && cards.every((card,i) =>
+        parseFloat(getComputedStyle(card).borderTopWidth)>0 && card.scrollWidth<=card.clientWidth &&
+        (!i || card.getBoundingClientRect().top > cards[i-1].getBoundingClientRect().bottom))));
+      if (process.env.NK_PREVIEW) {
+        const theme = await p.addStyleTag({content:'body{background:#14171c;color:#eee;font:16px Arial,sans-serif}'});
+        await p.locator('#nkJobs').screenshot({path:'artifacts/downloads-'+width+'.png'});
+        await theme.evaluate(s => s.remove());
+      }
+      await p.evaluate(() => { window.extraJobs = []; });
       await p.evaluate(() => { window.phase = {Step:3,Speed:0,Bytes:10485760}; });
       await p.locator('#nkJobs').getByText('3/6 · Medienprüfung').waitFor();
       assert.equal(await p.locator('#nkJobs progress').getAttribute('value'),null);
@@ -178,14 +200,12 @@ const path = require('node:path');
       await p.keyboard.press('ArrowRight');
       await cards.nth(1).getByText('Abgeschlossen').waitFor();
       await p.click('#nkTabLists');
-      await p.fill('#nkWatchId','tt0100762');
+      await p.fill('#nkWatchId','https://www.imdb.com/title/tt0100762/?ref_=sample');
       await p.click('#nkWatchForm button');
       const saved = p.locator('#nkEntries article').filter({hasText:'tt0100762'});
-      p.once('dialog', d=>d.accept());
-      await saved.getByText('Download abonnieren').click();
-      await saved.getByText('Abo beenden').click();
-      await saved.getByText('Download abonnieren').waitFor();
-      await saved.getByText('Entfernen').click();
+      await saved.getByText(/Testfilm · 1989/).waitFor();
+      await saved.getByText(/Abo aktiv/).waitFor();
+      await saved.getByText('Abo entfernen').click();
       await saved.waitFor({state:'detached'});
       await p.click('#nkTabSearch');
       await p.click('#nkNextBottom');
@@ -197,6 +217,9 @@ const path = require('node:path');
       await p.waitForFunction(() => document.querySelector('#nkPosition').textContent === '2 / 2');
       assert.equal(await cards.count(),1);
       await p.click('#nkToggle');
+      await p.selectOption('[name=sort]','popular');
+      await p.fill('[name=minPopularity]','6.5');
+      await p.waitForFunction(() => window.lastQuery.get('sort') === 'popular' && window.lastQuery.get('minPopularity') === '6.5');
       await p.selectOption('#nkCategory','42');
       await p.waitForFunction(() => window.lastQuery.get('category') === '42');
       await p.click('#nkSaveFilters');

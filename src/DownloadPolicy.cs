@@ -27,6 +27,7 @@ public sealed record DownloadTarget(string Key, string Label, string Root);
 public interface IDownloadHost
 {
     int ParallelDownloads => 1;
+    int LibraryIntervalMinutes => 30;
     int LimitKiB => 0;
     bool VerifyDownloadSha256 => false;
     string Country { get; }
@@ -35,6 +36,7 @@ public interface IDownloadHost
     IReadOnlyList<DownloadTarget> Targets();
     Task<string> ValidateAsync(string path, CancellationToken token);
     bool IsIndexed(string path);
+    void NotifyFolder(string folder);
     Task<bool> IndexAsync(string path, CancellationToken token);
 }
 
@@ -42,6 +44,7 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
     IUserManager users, IMediaEncoder encoder) : IDownloadHost
 {
     public int ParallelDownloads => Plugin.Instance.Configuration.ParallelDownloads;
+    public int LibraryIntervalMinutes => Plugin.Instance.Configuration.LibraryIntervalMinutes;
     public int LimitKiB => Plugin.Instance.Configuration.LimitKiB;
     public bool VerifyDownloadSha256 => Plugin.Instance.Configuration.VerifyDownloadSha256;
     public string Country => Plugin.Instance.Configuration.Country;
@@ -89,11 +92,12 @@ public sealed class JellyfinDownloadHost(ILibraryManager library, ILibraryMonito
     }
 
     public bool IsIndexed(string path) => library.FindByPath(path, false) != null;
+    public void NotifyFolder(string folder) => monitor.ReportFileSystemChanged(folder);
 
     public async Task<bool> IndexAsync(string path, CancellationToken token)
     {
         if (IsIndexed(path)) return true;
-        monitor.ReportFileSystemChanged(Path.GetDirectoryName(path)!);
+        NotifyFolder(Path.GetDirectoryName(path)!);
         for (int i = 0; i < 6; i++)
         {
             await Task.Delay(TimeSpan.FromSeconds(5), token);

@@ -15,6 +15,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public bool EnableImdb { get; set; }
     public string DownloadTarget { get; set; } = "";
     public int ParallelDownloads { get; set; } = 1;
+    public int LibraryIntervalMinutes { get; set; } = 30;
     public int LimitKiB { get; set; }
     public bool VerifyDownloadSha256 { get; set; }
     public bool ConfirmDownloadRights { get; set; }

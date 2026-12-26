@@ -10,7 +10,7 @@ public sealed record DownloadJob(Guid Id, long FilmId, Guid Owner, string Target
     string? Tag = null, string? Message = null, string? Digest = null, string? Destination = null,
     int Step = 0, long Hashed = 0, string? Quality = null, JobEvent[]? Events = null, bool ChecksumMismatch = false,
     bool VerificationSkipped = false, DateTimeOffset? Started = null, long ActiveMs = 0,
-    long StepMs = 0, DateTimeOffset? SampledAt = null, long? RemainingSeconds = null)
+    long StepMs = 0, DateTimeOffset? SampledAt = null, long? RemainingSeconds = null, DateTimeOffset? IndexAfter = null)
 {
     public DownloadJob Record(string text) => this with
     {
@@ -20,6 +20,28 @@ public sealed record DownloadJob(Guid Id, long FilmId, Guid Owner, string Target
 
 public sealed partial class Catalog
 {
+    // Reserve the first request atomically, including across simultaneous completions and restarts.
+    public DateTimeOffset? ReserveIndex(string target, DateTimeOffset now, int minutes)
+    {
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT started FROM index_requests WHERE target=$target";
+        cmd.Parameters.AddWithValue("$target",target);
+        if (cmd.ExecuteScalar() is long previous)
+        {
+            var start = DateTimeOffset.FromUnixTimeMilliseconds(previous);
+            var next = start.AddMinutes(Math.Clamp(minutes,0,1440));
+            if (start <= now && next > now) return next;
+        }
+        cmd.CommandText = "INSERT OR REPLACE INTO index_requests VALUES($target,$now)";
+        cmd.Parameters.AddWithValue("$now",now.ToUnixTimeMilliseconds());
+        cmd.ExecuteNonQuery();
+        tx.Commit();
+        return null;
+    }
+
     public Film? DownloadFilm(long id)
     {
         using var db = Open();

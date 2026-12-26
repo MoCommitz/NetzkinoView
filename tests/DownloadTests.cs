@@ -135,6 +135,8 @@ public sealed class DownloadTests : IDisposable
         public bool Indexed = true;
         public bool AlreadyIndexed;
         public bool IsIndexed(string path) => AlreadyIndexed;
+        public void NotifyFolder(string folder) => Scans++;
+        public int LibraryIntervalMinutes { get; set; } = 30;
         public int Scans;
         public bool IsAdmin(Guid user) => Enabled && user == admin;
         public IReadOnlyList<DownloadTarget> Targets() => [new("test","Movies",root)];
@@ -341,6 +343,7 @@ public sealed class DownloadTests : IDisposable
     [Fact]
     public async Task AtomicPublishAndIndexRetryDoNotRepeatTransfer()
     {
+        _host.LibraryIntervalMinutes = 0;
         _host.VerifyDownloadSha256 = true;
         await Import();
         var fixture = Environment.GetEnvironmentVariable("NETZKINOVIEW_FIXTURE");
@@ -365,6 +368,76 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(1,_http.Calls);
         Assert.Equal(2,_host.Scans);
         Assert.Empty(Directory.GetFiles(_root,"*.part",SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void ScanIntervalIsPersistentAndScopedToTarget()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(100000);
+        Assert.Equal(30,new PluginConfiguration().LibraryIntervalMinutes);
+        Assert.Null(_db.ReserveIndex("one",now,30));
+        var reopened = new Catalog(_root);
+        reopened.Initialize();
+        Assert.Equal(now.AddMinutes(30),reopened.ReserveIndex("one",now.AddMinutes(29),30));
+        Assert.Null(reopened.ReserveIndex("two",now.AddMinutes(29),30));
+        Assert.Null(reopened.ReserveIndex("one",now.AddMinutes(30),30));
+        Assert.Null(reopened.ReserveIndex("one",now.AddMinutes(30),0));
+    }
+
+    [Fact]
+    public async Task DeferredDownloadsAreBatchedOnceAfterRestart()
+    {
+        await Import();
+        await _db.ImportAsync(new MemoryStream(Encoding.UTF8.GetBytes(Input.Replace(":7,",":8,").Replace("Testfilm","Andere"))),default);
+        using var queue = Queue(new NetzkinoGrants(() => true));
+        foreach (var film in new long[]{7,8})
+        {
+            var id = queue.Enqueue(film,_admin);
+            var paths = DownloadPaths.For(_host.Targets()[0].Root,_db.DownloadFilm(film)!,id);
+            Directory.CreateDirectory(paths.Folder);
+            await File.WriteAllBytesAsync(paths.Final,"test"u8.ToArray());
+            _db.SaveJob(_db.Jobs().Single(j => j.Id == id) with
+            {
+                State="IndexPending",Step=6,Bytes=4,Total=4,Destination=paths.Final,
+                IndexAfter=DateTimeOffset.UtcNow.AddMinutes(-1)
+            });
+        }
+        await queue.StartAsync(default);
+        for (int i=0; i<200 && _db.Jobs().Any(j => j.IndexAfter != null); i++) await Task.Delay(25);
+        await queue.StopAsync(default);
+        Assert.All(_db.Jobs(), j => Assert.Null(j.IndexAfter));
+        Assert.Equal(1,_host.Scans);
+        Assert.Equal(0,_http.Calls);
+    }
+
+    [Fact]
+    public async Task ParallelReservationsOnlyAllowOneScan()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var results = await Task.WhenAll(Enumerable.Range(0,4)
+            .Select(_ => Task.Run(() => _db.ReserveIndex("test",now,30))));
+        Assert.Single(results,x => x == null);
+    }
+
+    [Fact]
+    public async Task CompletedDownloadDuringWindowNeedsNoSecondScan()
+    {
+        await Import();
+        using var queue = Queue();
+        _db.ReserveIndex("test",DateTimeOffset.UtcNow,30);
+        _http.Respond = _ => Reply("\0\0\0\u0018ftypisomTEST"u8.ToArray());
+        var id = queue.Enqueue(7,_admin);
+        await queue.StartAsync(default);
+        var job = await Wait("IndexPending");
+        Assert.NotNull(job.IndexAfter);
+        Assert.True(File.Exists(job.Destination));
+        Assert.Equal(0,_host.Scans);
+        _host.AlreadyIndexed = true;
+        queue.Control(id,"index",_admin);
+        await Wait("Done");
+        await queue.StopAsync(default);
+        Assert.Equal(0,_host.Scans);
+        Assert.Equal(1,_http.Calls);
     }
 
     [Fact]

@@ -6,25 +6,30 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Jellyfin.Plugin.NetzkinoView;
 
-public sealed record Subscription(string Imdb, Guid Owner, string? Target, string Status, string? Title, long? FilmId, int Matches);
+public sealed record Subscription(string Imdb, Guid Owner, string? Target, string Status, string? Title, long? FilmId,
+    int Matches, string? ImdbTitle, int? Year, double? Rating, long? Votes, bool LookedUp);
 public sealed record CategoryLabel(long Id, string? Label, int Count);
 
 public sealed partial class Catalog
 {
-    public List<Subscription> Subscriptions()
+    public List<Subscription> Subscriptions(bool includeImdb = false)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            SELECT w.imdb,w.owner,w.target,w.status,min(f.title),min(f.id),count(f.id)
+            SELECT w.imdb,w.owner,w.target,w.status,min(f.title),min(f.id),count(f.id),
+                t.original_title,t.start_year,t.rating,t.votes,t.tconst IS NOT NULL
             FROM watchlist w LEFT JOIN films f ON f.imdb=w.imdb AND f.misses=0
+            LEFT JOIN imdb_titles t ON t.tconst=w.imdb AND $enabled
             GROUP BY w.imdb ORDER BY w.rowid DESC
             """;
+        cmd.Parameters.AddWithValue("$enabled",includeImdb);
         using var rows = cmd.ExecuteReader();
         var result = new List<Subscription>();
         while (rows.Read())
             result.Add(new(rows.GetString(0),Guid.Parse(rows.GetString(1)),rows[2] as string,
-                rows.GetString(3),rows[4] as string,rows[5] as long?,rows.GetInt32(6)));
+                rows.GetString(3),rows[4] as string,rows[5] as long?,rows.GetInt32(6),
+                rows[7] as string,rows.IsDBNull(8) ? null : rows.GetInt32(8),rows[9] as double?,rows[10] as long?,rows.GetBoolean(11)));
         return result;
     }
 
@@ -152,7 +157,10 @@ public sealed class ListsController(Catalog catalog, IDownloadHost host) : Contr
     [HttpGet]
     public IActionResult Get() => !catalog.Ready ? StatusCode(503) : Ok(new
     {
-        Items = catalog.Subscriptions().Select(x => new { x.Imdb, x.Status, x.Title, Auto = x.Target != null }),
+        Items = catalog.Subscriptions(Plugin.Instance.Configuration.EnableImdb).Select(x => new
+        {
+            x.Imdb, x.Status, x.Title, x.ImdbTitle, x.Year, x.Rating, x.Votes, x.LookedUp, Auto = x.Target != null
+        }),
         Categories = catalog.CategoryLabels()
     });
 
@@ -162,6 +170,7 @@ public sealed class ListsController(Catalog catalog, IDownloadHost host) : Contr
         if (!catalog.Ready) return StatusCode(503);
         if (!Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value,out var owner) || !host.IsAdmin(owner)) return Forbid();
         var target = host.Selected;
+        if (mode == "watch") return BadRequest();
         if (mode == "auto" && (!Plugin.Instance.Configuration.ConfirmDownloadRights ||
             !host.Targets().Any(t => t.Key == target))) return Conflict();
         try { catalog.SetSubscription(imdb,owner,mode,target); return NoContent(); }

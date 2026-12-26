@@ -111,7 +111,7 @@ public static class ImdbDataset
         if (basics)
         {
             item.Type = Known(fields[1]);
-            item.OriginalTitle = Known(fields[3]);
+            item.OriginalTitle = Known(fields[3]) ?? Known(fields[2]);
             item.Year = Number(fields[5]);
             item.Minutes = Number(fields[7]);
         }

@@ -34,9 +34,25 @@
       #nkTabs button[aria-selected=true]{border-color:#28b9db;background:#28b9db15;font-weight:600}
       #nkTabs button:hover{background:#8797ab22}
       #nkLog li{padding:.6em 0;border-bottom:1px solid #8797ab33;overflow-wrap:anywhere}
-      #nkQueue .nk-action{margin:.65em .5em 0 0}
+      #nkQueue :is(#nkJobs,#nkPending,#nkHistory){display:grid;grid-template-columns:minmax(0,1fr);gap:1em}
+      #nkQueue article{--nk-state:#38bde2;border:1px solid #8797ab70;border-inline-start:4px solid var(--nk-state);
+        border-radius:.9em;padding:clamp(.85em,2vw,1.35em);background:#8797ab0e;overflow-wrap:anywhere;line-height:1.45}
+      #nkQueue article:is([data-state="Queued"],[data-state="Cancelled"]){--nk-state:#91a1b4}
+      #nkQueue article:is([data-state="Paused"],[data-state="IndexPending"]){--nk-state:#e7a73e}
+      #nkQueue article:is([data-state="Failed"],[data-state="Review"]){--nk-state:#ee707c}
+      #nkQueue article[data-state="Done"]{--nk-state:#30b58c}
+      #nkQueue .nk-job-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45em 1em;margin-bottom:.6em}
+      #nkQueue .nk-job-head strong{font-size:1.15em;line-height:1.25}
+      #nkQueue .nk-job-state{display:inline-flex;align-items:center;gap:.5em;padding:.28em .8em;border-radius:2em;
+        background:#8797ab22;background:color-mix(in srgb,var(--nk-state) 14%,transparent);font-size:.85em;font-weight:600}
+      #nkQueue .nk-job-state::before{content:"";flex:none;width:.65em;height:.65em;background:var(--nk-state);border-radius:50%}
+      #nkQueue .nk-job-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25em 1.4em;font-size:.89em;
+        font-variant-numeric:tabular-nums;margin-bottom:.65em}
+      #nkQueue .nk-job-actions{display:flex;gap:.6em;flex-wrap:wrap;border-top:1px solid #8797ab44;padding-top:.85em;margin-top:.85em}
+      #nkQueue .nk-action{font-size:.93em;padding:.55em .9em;max-width:100%}
+      #nkQueue .nk-job-note{margin-top:.5em;font-weight:500}
+      #nkQueue .nk-digest{font-size:.82em;overflow-wrap:anywhere}
       #nkArchive summary{cursor:pointer;font-size:1.15em;font-weight:600;padding:1em 0}
-      #nkPending article{overflow-wrap:anywhere;border-top:1px solid #8797ab44;padding:.9em 0}
       #nkJobs .nk-progress{display:flex;align-items:center;gap:.8em;margin:.5em 0}
       #nkJobs .nk-progress strong{white-space:nowrap;font-variant-numeric:tabular-nums}
       #nkJobs progress{flex:1;min-width:0;accent-color:#28b9db}
@@ -45,11 +61,10 @@
       #nkJobs .nk-steps [aria-current]{background:#087f99;color:white}
       #nkJobs .nk-steps .nk-finished{border-bottom:2px solid #35bc99}
       #nkLog{padding-left:1.6em}
-      #nkHistory article{font-size:.92em}
+      #nkHistory article{font-size:.92em;padding:.85em 1.1em}
       #nkGrid .nk-download{color:#32bfda;font-size:.85em;display:block;margin:.4em 0}
       #nkAdmin input[type=number]{max-width:100%;box-sizing:border-box}
       @media(max-width:540px){#nkTabs{display:grid;grid-template-columns:1fr 1fr}#nkTabs button{padding:.7em .25em}}
-      :is(#nkJobs,#nkHistory) article{padding:.9em 0;border-top:1px solid #8797ab44;overflow-wrap:anywhere}
       #nkTarget{display:block;width:100%;margin:.5em 0 1em;padding:.6em}
       #netzkinoConfig .nk-score{display:block;color:#ffcc55;font-size:.92em;margin:.4em 0;font-weight:600}
       #netzkinoConfig .nk-match{position:absolute;top:.6em;left:.6em;padding:.35em .6em;border-radius:.4em;background:#065548f2;color:#fff;font-size:.78em;font-weight:650}
@@ -96,7 +111,7 @@
       <div class="nk-bar">
         <input style="flex:1 1 270px" type="search" name="search" maxlength="120" placeholder="Titel, Schauspieler, Regie oder IMDb-ID" aria-label="Filme suchen">
         <select name="sort" aria-label="Sortierung">
-          <option value="votes">Stimmen ↓</option><option value="rating">IMDb-Bewertung ↓</option>
+          <option value="popular">Beliebt ↓</option><option value="votes">Stimmen ↓</option><option value="rating">IMDb-Bewertung ↓</option>
           <option value="title">Titel A–Z</option><option value="reverse">Titel Z–A</option>
           <option value="newest">Jahr ↓</option><option value="oldest">Jahr ↑</option>
           <option value="expiry">Lizenzende ↑</option><option value="added">Zuletzt hinzugefügt</option>
@@ -107,6 +122,7 @@
       <div id="nkFields" class="nk-fields" hidden>
         <label>Jellyfin-Bibliothek<select name="library"><option value="">Alle Filme</option><option value="hide">Vorhandene ausblenden</option><option value="exact">In Jellyfin</option><option value="possible">Unsichere Treffer</option><option value="none">Kein Treffer</option><option value="unchecked">Ungeprüft</option></select></label>
         <label>IMDb ab<input name="minRating" type="number" step="0.1" min="0" max="10" placeholder="z. B. 7,0"></label>
+        <label>Beliebt ab<input name="minPopularity" type="number" step="0.1" min="0" max="10" placeholder="z. B. 7,0" title="Gewichteter IMDb-Wert mit 10.000 Vergleichsstimmen bei 6,0"></label>
         <label>Stimmen ab<input name="minVotes" type="number" step="1" min="0" max="2147483647" placeholder="z. B. 10000"></label>
         <label>IMDb-Bewertung<select name="ratingStatus"><option value="">Alle Filme</option><option value="rated">Mit Bewertung</option><option value="unknown">Ohne Bewertung</option></select></label>
         <label>API-Abgleich<select name="change"><option value="">Alle Filme</option><option value="new">Zuletzt neu</option><option value="updated">Zuletzt geändert</option><option value="missing">Wiederholt vermisst</option></select></label>
@@ -139,12 +155,12 @@
     </section>
     <section id="nkLists" role="tabpanel" aria-labelledby="nkTabLists" hidden>
       <h2>Merkliste &amp; Abos</h2>
-      <p>Gemeinsam für alle Administratoren. Auch noch nicht verfügbare Filme lassen sich per IMDb-ID vormerken.</p>
+      <p>Jeder neue Eintrag ist ein einmaliges Download-Abo für diese IMDb-ID. Die Liste gilt für alle Administratoren.</p>
       <form class="nk-controls nk-bar" id="nkWatchForm">
-        <input id="nkWatchId" aria-label="IMDb-ID" required maxlength="17" pattern="tt[0-9]{1,15}" placeholder="tt0100762">
-        <button type="submit">Merken</button>
+        <input id="nkWatchId" aria-label="IMDb-ID oder IMDb-Link" required maxlength="512" placeholder="IMDb-ID oder IMDb-Link">
+        <button type="submit">Download abonnieren</button>
       </form>
-      <p class="nk-muted">Ein Abo startet nach einem vollständigen Katalogabgleich einmalig einen Download, sobald der Film verfügbar und freigegeben ist. Bereits eingereihte Aufträge verwaltest du unter Downloads.</p>
+      <p class="nk-muted">Nur Filme abonnieren, die du dauerhaft speichern darfst. Nach einem vollständigen Katalogabgleich startet der Download bei Verfügbarkeit und Freigabe. Bereits eingereihte Aufträge verwaltest du unter Downloads.</p>
       <div id="nkEntries"></div>
     </section>
     <section id="nkQueue" role="tabpanel" aria-labelledby="nkTabQueue" hidden>
@@ -179,9 +195,11 @@
         Das Plugin prüft anhand des Katalogs, ob der Film DRM-frei, kostenlos und im eingestellten Land aktuell lizenziert ist. Das allein bestätigt keine Speichererlaubnis.</p>
       <div class="nk-controls nk-fields">
         <label>Parallele Downloads<input id="nkParallel" type="number" min="1" max="4" required></label>
+        <label>Scanabstand in Minuten<input id="nkIndexMinutes" type="number" min="0" max="1440" required></label>
         <label>Mbit/s je Download<input id="nkLimit" type="number" step="any" min="0" max="8192" required></label>
       </div>
       <p class="nk-muted">0 Mbit/s bedeutet unbegrenzt. Das Limit gilt ab dem nächsten Start oder Fortsetzen.</p>
+      <p class="nk-muted">NetzkinoView bündelt Scan-Anfragen je Zielordner. Standard sind 30 Minuten Mindestabstand, 0 erlaubt sofortige Anfragen. Bereits erkannte Filme werden direkt abgeschlossen.</p>
       <button class="nk-action" id="nkLight" type="button">Schonbetrieb einstellen · 1 Download mit 20 Mbit/s</button>
       <p class="nk-muted">Die Vorgabe wird erst nach dem Speichern wirksam. Die Dateiprüfung bleibt unverändert.</p>
       <label><input id="nkVerifySha" type="checkbox" aria-describedby="nkVerifyHint"> SHA-256-Dateivergleich aktivieren</label>
@@ -305,8 +323,14 @@
     let clockTimer;
     function renderJob(job) {
       const box = node('article');
-      box.append(node('strong',job.Title + ' · ' + (job.State === 'Running' && job.Step !== 2 ? 'In Arbeit' : jobLabels[job.State])));
-      if (job.Started || job.Created) box.append(node('div',(job.Started ? 'Gestartet: ' : 'Eingereiht: ') +
+      box.dataset.state = job.State;
+      box.setAttribute('aria-label',job.Title);
+      const head = node('div',null,'nk-job-head');
+      head.append(node('strong',job.Title),node('span',
+        job.State === 'Running' && job.Step !== 2 ? 'In Arbeit' : jobLabels[job.State],'nk-job-state'));
+      box.append(head);
+      const meta = node('div',null,'nk-job-meta');
+      if (job.Started || job.Created) meta.append(node('div',(job.Started ? 'Gestartet: ' : 'Eingereiht: ') +
         new Date(job.Started || job.Created).toLocaleString('de-DE'),'nk-muted'));
       const running = ['Running','Indexing','Finalizing'].includes(job.State);
       if (job.Started) {
@@ -315,8 +339,10 @@
         line.dataset.step = job.StepMs || 0;
         if (running) line.dataset.tick = performance.now();
         updateClock(line);
-        box.append(line);
+        meta.append(line);
       }
+      if (job.Quality) meta.append(node('span',job.Quality));
+      if (meta.childElementCount) box.append(meta);
       const steps = ['', 'Vorbereitung','Download mit SHA-256','Medienprüfung','Datei mit Download vergleichen','Datei ablegen','Bibliothek aktualisieren'];
       if (job.VerificationSkipped) {
         if (!job.Digest) steps[2] = 'Download';
@@ -328,7 +354,7 @@
       const label = checking && job.Step === 2 ? 'SHA-256 der Teildatei' : steps[job.Step];
       const measurable = [2,4].includes(job.Step) && total > 0 && Number.isFinite(done);
       const percent = measurable ? Math.floor(100 * done / total) + ' %' : '';
-      if (job.Step) box.append(node('div',job.Step + '/6 · ' + label +
+      if (job.Step && !['Done','Cancelled'].includes(job.State)) box.append(node('div',job.Step + '/6 · ' + label +
         (!running && percent ? ' · ' + percent : '')));
       if (running) {
         const flow = node('ol',null,'nk-steps');
@@ -340,8 +366,6 @@
         });
         box.append(flow);
       }
-      if (job.Quality) box.append(node('small', job.Quality));
-      if (job.Digest) box.append(node('div','SHA-256 des Downloads · ' + job.Digest,'nk-muted'));
       const bar = node('progress');
       bar.setAttribute('aria-label', label || 'Übertragene Daten');
       if (running) {
@@ -354,10 +378,13 @@
         }
         box.append(line);
       }
-      box.append(node('div',[mib(job.Bytes),job.Total ? 'von ' + mib(job.Total) : '',
+      box.append(node('div',[mib(job.Bytes) + (job.Total ? ' von ' + mib(job.Total) : ''),
         job.Speed ? (job.Speed * 8 / 1000000).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' Mbit/s' : '', running && measurable && done < total ?
           (job.Seconds > 0 ? 'Restzeit im Schritt ca. ' + duration(job.Seconds) : 'Restzeit wird ermittelt …') : '',
-        job.Message].filter(Boolean).join(' · '),'nk-muted'));
+        ].filter(Boolean).join(' · '),'nk-muted'));
+      if (job.Message) box.append(node('div',job.Message,'nk-job-note'));
+      if (job.Digest) box.append(node('div','SHA-256 des Downloads · ' + job.Digest,'nk-muted nk-digest'));
+      const actions = node('div',null,'nk-job-actions');
       function action(name, label) {
         const button = node('button',label,'nk-action');
         button.type = 'button';
@@ -368,13 +395,17 @@
           catch { msg('Aktion nicht möglich. Berechtigung und Auftragsstatus prüfen.'); }
           await jobs();
         };
-        box.append(button);
+        actions.append(button);
       }
       if (['Queued','Running'].includes(job.State)) action('pause','Pausieren');
       if (!job.ChecksumMismatch && ['Paused','Failed'].includes(job.State)) action('resume','Fortsetzen');
       if (['Queued','Running','Paused','Failed'].includes(job.State)) action('cancel','Abbrechen');
-      if (job.State === 'IndexPending') action('index','Bibliotheksscan neu starten');
+      if (job.State === 'IndexPending') {
+        if (job.IndexAfter) box.append(node('div','Scan frühestens ' + new Date(job.IndexAfter).toLocaleString('de-DE')));
+        action('index',job.IndexAfter ? 'Bibliotheksstatus prüfen' : 'Bibliotheksscan neu starten');
+      }
       if (job.State === 'Review') action('cancel','Prüfung abschließen');
+      if (actions.childElementCount) box.append(actions);
       return box;
     }
     async function jobs() {
@@ -484,7 +515,6 @@
         const button = node('button',label,'nk-action');
         button.type = 'button';
         button.onclick = async () => {
-          if (mode === 'auto' && !window.confirm('Für ' + id + ' einmalig automatisch herunterladen, wenn verfügbar? Ich habe die Berechtigung zur dauerhaften Speicherung geprüft.')) return;
           button.disabled = true;
           try {
             await changeList(id,mode);
@@ -496,8 +526,8 @@
         };
         box.append(button);
       }
-      add(entry ? 'Entfernen' : 'Merken',entry ? 'remove' : 'watch');
-      add(entry?.Auto ? 'Abo beenden' : 'Download abonnieren',entry?.Auto ? 'watch' : 'auto');
+      if (!entry?.Auto) add('Download abonnieren','auto');
+      if (entry) add(entry.Auto ? 'Abo entfernen' : 'Entfernen','remove');
     }
     async function loadLists() {
       const seq = ++listSeq;
@@ -510,8 +540,13 @@
         entries.replaceChildren();
         for (const item of watch.values()) {
           const article = node('article');
-          article.append(node('strong',[item.Title,item.Imdb].filter(Boolean).join(' · ')),
+          article.append(node('strong',[item.ImdbTitle || item.Title,item.Year,item.Imdb].filter(Boolean).join(' · ')),
             node('div',(item.Auto ? 'Abo aktiv · ' : '') + item.Status,'nk-muted'));
+          if (item.ImdbTitle && item.Title && item.Title !== item.ImdbTitle)
+            article.append(node('div','Netzkino: ' + item.Title));
+          if (item.Rating != null) article.append(node('div',score(item),'nk-score'));
+          if (!item.ImdbTitle) article.append(node('div',!imdbEnabled ? 'IMDb-Daten sind deaktiviert.' :
+            item.LookedUp ? 'Kein Titel im IMDb-Datensatz gefunden.' : 'Titel folgt beim nächsten IMDb-Abgleich.','nk-muted'));
           const actions = node('div',null,'nk-bar');
           listActions(actions,item.Imdb);
           article.append(actions);
@@ -530,10 +565,12 @@
     }
     el('WatchForm').onsubmit = async e => {
       e.preventDefault();
-      const id = el('WatchId').value.trim();
-      if (watch.has(id)) return msg('Diese IMDb-ID ist bereits auf der Merkliste.');
-      try { await changeList(id,'watch'); el('WatchId').value = ''; msg('Film gemerkt.'); }
-      catch { msg('IMDb-ID konnte nicht gespeichert werden.'); }
+      const input = el('WatchId').value.trim();
+      const id = (/^https:\/\/(?:(?:www|m)\.)?imdb\.com\/title\/(tt[0-9]{1,15})(?:[/?#].*)?$/i.exec(input)?.[1] || input).toLowerCase();
+      if (!validId(id)) return msg('Bitte IMDb-ID oder IMDb-Titellink eingeben.');
+      if (watch.get(id)?.Auto) return msg('Für diese IMDb-ID ist bereits ein Abo aktiv.');
+      try { await changeList(id,'auto'); el('WatchId').value = ''; msg('Download-Abo gespeichert.'); }
+      catch { msg('Abo nicht gespeichert. Bitte Zielbibliothek und Downloadfreigabe prüfen.'); }
     };
     el('CategoryId').onchange = () => {
       el('CategoryName').value = categories.find(c => String(c.Id) === el('CategoryId').value)?.Label || '';
@@ -650,6 +687,8 @@
       b.append(poster(f,false),node('strong',f.Title),
         node('span',[f.Year || 'o. J.',f.Genres[0],f.Fsk == null ? null : 'FSK ' + f.Fsk].filter(Boolean).join(' · '),'nk-muted'));
       if (imdbEnabled) b.append(node('span',score(f),f.Rating == null ? 'nk-muted' : 'nk-score'));
+      if (imdbEnabled && f.Popularity != null && (filters.elements.sort.value === 'popular' || filters.elements.minPopularity.value))
+        b.append(node('span','Beliebt · ' + f.Popularity.toFixed(2).replace('.',','),'nk-muted'));
       if (f.Favorite) b.append(node('span','♥ Favorit','nk-fav'));
       if (f.License === 'expiring' && f.End) {
         const days = Math.ceil((f.End-Date.now())/86400000);
@@ -772,11 +811,11 @@
       el('EnableImdb').checked = imdbEnabled;
       const sort = filters.elements.sort;
       for (const option of sort.options) {
-        if (['votes','rating'].includes(option.value)) option.hidden = option.disabled = !imdbEnabled;
+        if (['votes','rating','popular'].includes(option.value)) option.hidden = option.disabled = !imdbEnabled;
         option.defaultSelected = option.value === (imdbEnabled ? 'votes' : 'title');
       }
       sort.value = imdbEnabled ? 'votes' : 'title';
-      for (const key of ['minVotes','minRating','ratingStatus']) {
+      for (const key of ['minVotes','minRating','minPopularity','ratingStatus']) {
         const field = filters.elements[key];
         field.disabled = field.parentElement.hidden = !imdbEnabled;
         if (!imdbEnabled) field.value = '';
@@ -802,7 +841,7 @@
         el('ImdbStatus').textContent = [labels[s.State],busy ? s.Percent + ' %' : '',
           s.Data.Rated + ' von ' + s.Data.Titles + ' IMDb-IDs bewertet',
           stamp ? 'Stand: ' + new Date(stamp).toLocaleString() : 'Noch kein Import'].filter(Boolean).join(' · ');
-        if (lastImdb !== undefined && lastImdb !== stamp) await browse(current);
+        if (lastImdb !== undefined && lastImdb !== stamp) { await loadLists(); await browse(current); }
         lastImdb = stamp;
       } catch {
         if (request !== imdbRequest) return;
@@ -921,6 +960,7 @@
       try {
         const c = await ApiClient.getPluginConfiguration(guid);
         el('Parallel').value = c.ParallelDownloads || 1;
+        el('IndexMinutes').value = c.LibraryIntervalMinutes ?? 30;
         el('Limit').value = ((c.LimitKiB || 0) * 8192 / 1000000).toFixed(6).replace(/\.?0+$/, '');
         el('VerifySha').checked = c.VerifyDownloadSha256 === true;
         el('Country').value = c.Country;
@@ -945,6 +985,7 @@
         const c = await ApiClient.getPluginConfiguration(guid);
         c.Country = el('Country').value.toUpperCase();
         c.ParallelDownloads = Number(el('Parallel').value);
+        c.LibraryIntervalMinutes = Number(el('IndexMinutes').value);
         c.LimitKiB = Math.round(Number(el('Limit').value)*1000000/8192);
         c.VerifyDownloadSha256 = el('VerifySha').checked;
         c.ExpiryDays = Number(el('Days').value);

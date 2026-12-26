@@ -20,10 +20,11 @@ public sealed class BrowseQuery
     [RegularExpression("active|expiring|expired|unknown")] public string? License { get; set; }
     [RegularExpression("new|updated|missing")] public string? Change { get; set; }
     [Range(0, 10)] public double? MinRating { get; set; }
+    [Range(0, 10)] public double? MinPopularity { get; set; }
     [Range(0, int.MaxValue)] public int? MinVotes { get; set; }
     [RegularExpression("rated|unknown")] public string? RatingStatus { get; set; }
     [RegularExpression("hide|exact|possible|none|unchecked")] public string? Library { get; set; }
-    [RegularExpression("title|reverse|newest|oldest|expiry|added|rating|votes")] public string? Sort { get; set; }
+    [RegularExpression("title|reverse|newest|oldest|expiry|added|rating|votes|popular")] public string? Sort { get; set; }
     [Range(1, 1000000)] public int Page { get; set; } = 1;
 }
 
@@ -31,7 +32,7 @@ public sealed record MovieCard(long Id, string Title, int? Year, int? Fsk, strin
     string[] Stars, string? Director, string? Imdb, bool? Drm, string[] Offers, long? End,
     string License, string? Description, string? Production, bool HasPoster,
     double? Rating, long? Votes, string? OriginalTitle, string? TitleType, int? ImdbYear, int? Minutes,
-    string LibraryMatch, int MatchCount, bool Favorite, string? Slug);
+    string LibraryMatch, int MatchCount, bool Favorite, string? Slug, double? Popularity);
 
 public sealed record MoviePage(List<MovieCard> Items, int Total, int Page, int Pages,
     string[] Genres, string Country, int Days);
@@ -61,6 +62,7 @@ public sealed partial class Catalog
         db.CreateCollation("NK_TITLE", (a, b) => German.Compare(a, b, Matching));
         var order = query.Sort switch
         {
+            "popular" => "popularity DESC NULLS LAST, votes DESC NULLS LAST",
             "rating" => "rating DESC NULLS LAST, votes DESC NULLS LAST",
             "votes" or null => "votes DESC NULLS LAST, rating DESC NULLS LAST",
             "reverse" => "title COLLATE NK_TITLE DESC",
@@ -75,7 +77,8 @@ public sealed partial class Catalog
             WITH latest AS (
                 SELECT finished FROM sync_runs WHERE state IN ('Success','Partial') ORDER BY rowid DESC LIMIT 1
             ), classified AS (
-                SELECT *, CASE
+                SELECT *, CASE WHEN votes > 0 AND rating IS NOT NULL
+                    THEN (rating * votes + 6.0 * 10000) / (votes + 10000.0) END AS popularity, CASE
                     WHEN start IS NULL OR end IS NULL OR end < start OR json_array_length(countries)=0 THEN 'unknown'
                     WHEN end < $now THEN 'expired'
                     WHEN start > $now THEN 'future'
@@ -105,7 +108,8 @@ public sealed partial class Catalog
                   AND ($drm IS NULL OR $drm=CASE drm WHEN 1 THEN 'yes' WHEN 0 THEN 'no' ELSE 'unknown' END)
             )
             """;
-        const string where = " FROM classified WHERE ($license IS NULL OR state=$license OR ($license='active' AND state='expiring'))";
+        const string where = " FROM classified WHERE ($license IS NULL OR state=$license OR ($license='active' AND state='expiring')) AND ($pop IS NULL OR popularity >= $pop)";
+        Set("pop",query.MinPopularity);
         void Set(string key, object? value) => cmd.Parameters.AddWithValue("$" + key, value ?? DBNull.Value);
         Set("country", config.Country);
         Set("now", now.ToUnixTimeMilliseconds());
@@ -136,7 +140,7 @@ public sealed partial class Catalog
         Set("offset", (page - 1) * size);
         Set("limit", size);
         cmd.CommandText = filtered + " SELECT id,title,year,fsk,genres,stars,director,imdb,drm,offers,end,state,raw,rating,votes,original_title,title_type,start_year,minutes,match_kind,candidates"
-            + ",id IN (SELECT film FROM favorites)" + where + $" ORDER BY {order},title COLLATE NK_TITLE,id LIMIT $limit OFFSET $offset";
+            + ",id IN (SELECT film FROM favorites),popularity" + where + $" ORDER BY {order},title COLLATE NK_TITLE,id LIMIT $limit OFFSET $offset";
         var items = new List<MovieCard>();
         using var row = cmd.ExecuteReader();
         while (row.Read())
@@ -153,7 +157,7 @@ public sealed partial class Catalog
                 row[13] as double?, row[14] as long?, row[15] as string, row[16] as string,
                 row.IsDBNull(17) ? null : row.GetInt32(17), row.IsDBNull(18) ? null : row.GetInt32(18),
                 row[19] as string ?? "unchecked", row.IsDBNull(20) ? 0 : row.GetInt32(20),
-                row.GetBoolean(21), Text(post,"slug",200)));
+                row.GetBoolean(21), Text(post,"slug",200),row[22] as double?));
         }
         return new(items, total, page, pages, genres.ToArray(), config.Country, config.ExpiryDays);
     }

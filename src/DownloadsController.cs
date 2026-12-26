@@ -59,7 +59,7 @@ public sealed class DownloadsController(Catalog catalog, DownloadQueue queue, ID
             {
                 j.Id, j.FilmId, j.Title, j.Step, j.Hashed, Events = log ? j.Events : null,
                 j.ChecksumMismatch, j.Quality, j.Digest, j.State, j.Bytes, j.Total, j.Message, j.Created,
-                j.Started, j.VerificationSkipped, ActiveMs = j.ActiveMs + sinceSample, StepMs = j.StepMs + sinceSample,
+                j.Started, j.IndexAfter, j.VerificationSkipped, ActiveMs = j.ActiveMs + sinceSample, StepMs = j.StepMs + sinceSample,
                 Speed = speed, Seconds = running && sinceSample < 5000 ? j.RemainingSeconds : null
             };
         }));

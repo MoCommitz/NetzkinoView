@@ -2,13 +2,19 @@
 
 Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming ist nicht integriert. Manuelle Downloads sind standardmäßig deaktiviert.
 
-## NetzkinoView 0.8.0
+## NetzkinoView 0.9.0
 
-**Merkliste & Abos** ist eine gemeinsame Liste für Administratoren. Trage eine IMDb-ID wie `tt0100762` ein oder wähle **Merken** in den Filmdetails. Das funktioniert auch ohne IMDb-Bewertungsdaten. Favoriten sind unabhängig davon und können auch für Filme ohne IMDb-ID gesetzt werden.
+**Merkliste & Abos** ist eine gemeinsame Liste für Administratoren. Trage eine IMDb-ID wie `tt0100762` oder einen IMDb-Titellink ein. Mit **Download abonnieren** legst du direkt ein einmaliges Abo an. Das geht auch in den Filmdetails. Für eine unverbindliche Auswahl kannst du Favoriten verwenden. Bestehende Merkeinträge ohne Abo bleiben beim Upgrade unverändert.
 
-**Download abonnieren** erfordert eine Bestätigung pro Film, die Downloadfreigabe und eine gültige Zielbibliothek. Nach einem vollständigen erfolgreichen Katalogabgleich (manuell oder geplant) prüft das Plugin aktuelle Angebote, Berechtigung und Ziel. Bei mehreren Katalogtreffern, Bibliothekstreffern per IMDb-ID oder Titel und Jahr sowie vorhandenen Aufträgen wird kein weiterer automatischer Download gestartet. Ein Teilabgleich oder lokaler Import startet keine Abos.
+Mit eingeschalteter IMDb-Funktion erscheinen lokal vorhandene Titel, Erscheinungsjahr, Bewertung und Stimmen direkt in der Liste. Für unbekannte IDs liest der nächste IMDb-Abgleich die Daten auch ohne Netzkino-Treffer ein. Der Standardtermin ist 05:00 Uhr Serverzeit. Mit **Einstellungen → IMDb aktualisieren** kannst du den Abgleich vorziehen. Die Eingabe selbst löst keinen großen Datensatzdownload aus.
 
-Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagenen Auftrag kannst du in **Downloads** fortsetzen. **Abo beenden** lässt den Film auf der Liste. **Entfernen** löscht den Eintrag. Bereits eingereihte Aufträge werden davon nicht verändert. Vor dem Upgrade von Schema 5 sichert das Plugin die Datenbank als `netzkinoview-v5.backup.db`.
+Ein Abo setzt eine gültige Zielbibliothek und deine Bestätigung der Speicherberechtigung voraus. Nach einem vollständigen erfolgreichen Katalogabgleich prüft das Plugin aktuelle Angebote, Berechtigung und Ziel. Mehrdeutige Katalogtreffer, Bibliothekstreffer per IMDb-ID oder Titel und Jahr sowie vorhandene Aufträge verhindern einen zusätzlichen automatischen Download. Ein Teilabgleich oder lokaler Import startet keine Abos.
+
+Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagenen Auftrag kannst du in **Downloads** fortsetzen. **Abo entfernen** löscht den Eintrag und lässt eingereihte Aufträge unverändert. Vor der Migration von Schema 6 sichert das Plugin die Datenbank als `netzkinoview-v6.backup.db`.
+
+**Beliebt** kombiniert IMDb-Bewertung und Stimmenzahl. Die Sortierung und der Filter **Beliebt ab** verwenden den Wert `(Bewertung × Stimmen + 6,0 × 10.000) / (Stimmen + 10.000)`. Der Ausgangswert 6,0 und 10.000 Vergleichsstimmen sind lokale Gewichtungen. Bei 10.000 Stimmen zählt die tatsächliche Bewertung zur Hälfte. Fehlende Werte stehen bei der Sortierung am Ende und fallen beim Mindestwert heraus.
+
+**Scanabstand in Minuten** begrenzt NetzkinoView-Anfragen je Zielordner. Die erste Anfrage erfolgt sofort. Innerhalb der nächsten 30 Minuten sammelt das Plugin weitere Dateien und prüft zunächst, ob Jellyfin sie schon kennt. Sind mehrere Filme offen, meldet es den gemeinsamen Zielordner einmal. 0 erlaubt sofortige Anfragen. Der Zeitpunkt bleibt über Neustarts erhalten. Jellyfins eigene Zeitpläne und die Dateisystemüberwachung laufen unabhängig davon.
 
 **Filmsuche** bietet Seitenwechsel oberhalb und unterhalb der Treffer. Unter **Filter** kannst du Sortierung und Filter ohne Suchtext im aktuellen Browser speichern und wieder laden. In **Einstellungen** kannst du numerischen Netzkino-Kategorien lokale Namen geben. Diese ändern keine Daten der Quelle.
 
@@ -38,7 +44,7 @@ Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagen
 
 ### Wenn die Bibliotheksaufnahme aussteht
 
-Nach 30 Sekunden ohne Bestätigung zeigt **Downloads** den Auftrag unterhalb der aktiven Downloads an. NetzkinoView prüft beim Start und in wachsenden Abständen bis zu 15 Minuten, ob Jellyfin die Datei am erwarteten Pfad kennt. Bei passender Größe und bestätigtem Bibliothekseintrag wechselt der Auftrag in den eingeklappten **Verlauf**. Für bereits abgelegte Dateien in Schritt 6 kannst du mit **Bibliotheksscan neu starten** die Prüfung sofort anfordern. Das wiederholt weder Download noch Medienprüfung oder Hashvergleich. Bei ausbleibender Bestätigung prüfe den Dateipfad in Jellyfin.
+Nach 30 Sekunden ohne Bestätigung zeigt **Downloads** den Auftrag unterhalb der aktiven Downloads an. NetzkinoView prüft beim Start und in wachsenden Abständen bis zu 15 Minuten, ob Jellyfin die Datei am erwarteten Pfad kennt. Bei passender Größe und bestätigtem Bibliothekseintrag wechselt der Auftrag in den eingeklappten **Verlauf**. Für bereits abgelegte Dateien in Schritt 6 kannst du mit **Bibliotheksscan neu starten** den Bibliotheksstatus sofort prüfen. Die Anfrage zur Aktualisierung berücksichtigt den eingestellten Scanabstand. Das wiederholt weder Download noch Medienprüfung oder Hashvergleich. Bei ausbleibender Bestätigung prüfe den Dateipfad in Jellyfin.
 
 ## Downloadverwaltung
 
