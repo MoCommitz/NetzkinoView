@@ -156,6 +156,7 @@
     <section id="nkLists" role="tabpanel" aria-labelledby="nkTabLists" hidden>
       <h2>Merkliste &amp; Abos</h2>
       <p>Jeder neue Eintrag ist ein einmaliges Download-Abo für diese IMDb-ID. Die Liste gilt für alle Administratoren.</p>
+      <p class="nk-muted">Fehlt der Titel lokal, fragt Jellyfin seine aktiven Metadatenanbieter mit der IMDb-ID ab.</p>
       <form class="nk-controls nk-bar" id="nkWatchForm">
         <input id="nkWatchId" aria-label="IMDb-ID oder IMDb-Link" required maxlength="512" placeholder="IMDb-ID oder IMDb-Link">
         <button type="submit">Download abonnieren</button>
@@ -279,6 +280,7 @@
         if (!box.isConnected) return;
         const img = node('img');
         img.alt = '';
+        img.onload = () => box.querySelector('.nk-cover-fallback')?.remove();
         img.onerror = () => img.remove();
         img.src = 'data:image/jpeg;base64,' + image.Image;
         box.prepend(img);
@@ -289,7 +291,7 @@
     function poster(f, detail) {
       const box = node('span', null, 'nk-art');
       box.setAttribute('aria-hidden','true');
-      box.append(node('span', 'Kein Cover', 'nk-muted'));
+      box.append(node('span', 'Kein Cover', 'nk-muted nk-cover-fallback'));
       if (f.HasPoster) {
         box.dataset.id = f.Id;
         if (detail || !observer) loadPoster(box); else observer.observe(box);
@@ -501,7 +503,7 @@
     async function changeList(id,mode) {
       if (!validId(id)) throw new Error();
       await ApiClient.ajax({type:'POST',url:ApiClient.getUrl('NetzkinoView/Lists/' + id + '/' + mode)});
-      await loadLists();
+      await loadLists(mode === 'auto' ? id : null);
       if (filters.elements.watchlist.value) await browse(current);
     }
     function listActions(box,id) {
@@ -529,7 +531,31 @@
       if (!entry?.Auto) add('Download abonnieren','auto');
       if (entry) add(entry.Auto ? 'Abo entfernen' : 'Entfernen','remove');
     }
-    async function loadLists() {
+    const pendingTitles = new Map();
+    function listHeading(item) {
+      return [item.ImdbTitle || item.Title,item.Year,item.Imdb].filter(Boolean).join(' · ');
+    }
+    async function resolveTitle(item, heading, hint) {
+      const id = item.Imdb;
+      if (!pendingTitles.has(id)) {
+        const request = ApiClient.ajax({type:'POST',dataType:'json',url:ApiClient.getUrl('NetzkinoView/Lists/' + id + '/title')});
+        pendingTitles.set(id,request);
+      }
+      try {
+        const result = await pendingTitles.get(id);
+        if (watch.get(id) !== item) return;
+        if (result.Title || result.ImdbTitle) {
+          Object.assign(item,result);
+          heading.textContent = listHeading(item);
+          hint.remove();
+          return;
+        }
+      } catch {
+        if (watch.get(id) !== item) return;
+      } finally { pendingTitles.delete(id); }
+      hint.textContent = 'Titel nicht verfügbar. Beim Öffnen der Liste wird erneut gesucht.';
+    }
+    async function loadLists(newId = null) {
       const seq = ++listSeq;
       try {
         const result = await api('Lists');
@@ -540,13 +566,17 @@
         entries.replaceChildren();
         for (const item of watch.values()) {
           const article = node('article');
-          article.append(node('strong',[item.ImdbTitle || item.Title,item.Year,item.Imdb].filter(Boolean).join(' · ')),
+          const heading = node('strong',listHeading(item));
+          article.append(heading,
             node('div',(item.Auto ? 'Abo aktiv · ' : '') + item.Status,'nk-muted'));
           if (item.ImdbTitle && item.Title && item.Title !== item.ImdbTitle)
             article.append(node('div','Netzkino: ' + item.Title));
           if (item.Rating != null) article.append(node('div',score(item),'nk-score'));
-          if (!item.ImdbTitle) article.append(node('div',!imdbEnabled ? 'IMDb-Daten sind deaktiviert.' :
-            item.LookedUp ? 'Kein Titel im IMDb-Datensatz gefunden.' : 'Titel folgt beim nächsten IMDb-Abgleich.','nk-muted'));
+          if (!item.ImdbTitle && !item.Title && (activePanel === 'Lists' || item.Imdb === newId)) {
+            const hint = node('div','Titel wird über Jellyfin gesucht …','nk-muted');
+            article.append(hint);
+            resolveTitle(item,heading,hint);
+          }
           const actions = node('div',null,'nk-bar');
           listActions(actions,item.Imdb);
           article.append(actions);

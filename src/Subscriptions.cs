@@ -12,18 +12,22 @@ public sealed record CategoryLabel(long Id, string? Label, int Count);
 
 public sealed partial class Catalog
 {
-    public List<Subscription> Subscriptions(bool includeImdb = false)
+    public List<Subscription> Subscriptions(bool includeImdb = false, string? imdb = null)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            SELECT w.imdb,w.owner,w.target,w.status,min(f.title),min(f.id),count(f.id),
-                t.original_title,t.start_year,t.rating,t.votes,t.tconst IS NOT NULL
+            SELECT w.imdb,w.owner,w.target,w.status,
+                coalesce(min(f.title),case when t.original_title is null then p.title end),min(f.id),count(f.id),
+                t.original_title,coalesce(t.start_year,min(f.year),p.year),t.rating,t.votes,t.tconst IS NOT NULL
             FROM watchlist w LEFT JOIN films f ON f.imdb=w.imdb AND f.misses=0
             LEFT JOIN imdb_titles t ON t.tconst=w.imdb AND $enabled
+            LEFT JOIN watch_titles p ON p.imdb=w.imdb
+            WHERE $id IS NULL OR w.imdb=$id
             GROUP BY w.imdb ORDER BY w.rowid DESC
             """;
         cmd.Parameters.AddWithValue("$enabled",includeImdb);
+        cmd.Parameters.AddWithValue("$id",imdb ?? (object)DBNull.Value);
         using var rows = cmd.ExecuteReader();
         var result = new List<Subscription>();
         while (rows.Read())
@@ -31,6 +35,20 @@ public sealed partial class Catalog
                 rows.GetString(3),rows[4] as string,rows[5] as long?,rows.GetInt32(6),
                 rows[7] as string,rows.IsDBNull(8) ? null : rows.GetInt32(8),rows[9] as double?,rows[10] as long?,rows.GetBoolean(11)));
         return result;
+    }
+
+    internal void SaveWatchTitle(string imdb, string title, int? year)
+    {
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            INSERT OR IGNORE INTO watch_titles(imdb,title,year)
+            SELECT imdb,$title,$year FROM watchlist WHERE imdb=$id
+            """;
+        cmd.Parameters.AddWithValue("$id",imdb);
+        cmd.Parameters.AddWithValue("$title",title);
+        cmd.Parameters.AddWithValue("$year",year ?? (object)DBNull.Value);
+        cmd.ExecuteNonQuery();
     }
 
     public void SetSubscription(string imdb, Guid owner, string mode, string? target)
@@ -152,7 +170,7 @@ public sealed class SubscriptionService(Catalog catalog, DownloadQueue queue, ID
 [ApiController]
 [Route("NetzkinoView/Lists")]
 [Authorize(Policy = Policies.RequiresElevation)]
-public sealed class ListsController(Catalog catalog, IDownloadHost host) : ControllerBase
+public sealed class ListsController(Catalog catalog, IDownloadHost host, WatchTitleLookup lookup) : ControllerBase
 {
     [HttpGet]
     public IActionResult Get() => !catalog.Ready ? StatusCode(503) : Ok(new
@@ -163,6 +181,14 @@ public sealed class ListsController(Catalog catalog, IDownloadHost host) : Contr
         }),
         Categories = catalog.CategoryLabels()
     });
+
+    [HttpPost("{imdb}/title")]
+    public async Task<IActionResult> Title(string imdb, CancellationToken token)
+    {
+        if (!catalog.Ready) return StatusCode(503);
+        var item = await lookup.ResolveAsync(imdb, Plugin.Instance.Configuration.EnableImdb, token);
+        return item == null ? NotFound() : Ok(new { item.Title, item.ImdbTitle, item.Year });
+    }
 
     [HttpPost("{imdb}/{mode}")]
     public IActionResult Set(string imdb, string mode)

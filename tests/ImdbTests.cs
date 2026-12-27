@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using System.Reflection;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Providers;
 using System.Text;
 using Jellyfin.Plugin.NetzkinoView;
 using Microsoft.Data.Sqlite;
@@ -48,6 +51,46 @@ public sealed class ImdbTests : IDisposable
 
     private MoviePage Find(BrowseQuery query) =>
         _db.Browse(query, new PluginConfiguration { EnableImdb = true }, DateTimeOffset.UtcNow);
+
+    [Fact]
+    public async Task WatchTitleUsesExactProviderIdAndSurvivesReopeningWithoutImdbImport()
+    {
+        var manager = DispatchProxy.Create<IProviderManager, MovieProvider>();
+        var lookup = new WatchTitleLookup(_db, manager, NullLogger<WatchTitleLookup>.Instance);
+        Assert.Null(await lookup.ResolveAsync("tt001", false, default));
+        var owner = Guid.NewGuid();
+        _db.SetSubscription("tt001", owner, "auto", "test");
+        var item = await lookup.ResolveAsync("tt001", false, default);
+        Assert.Equal("Testfilm", item!.Title);
+        Assert.Equal(1989, item.Year);
+        Assert.Null(item.FilmId);
+        Assert.Null(item.ImdbTitle);
+        _db.Initialize();
+        Assert.Equal("Testfilm", (await lookup.ResolveAsync("tt001", true, default))!.Title);
+        Assert.Equal(1, ((MovieProvider)(object)manager).Calls);
+        await Enrich();
+        var enriched = Assert.Single(_db.Subscriptions(true));
+        Assert.Equal("Été", enriched.ImdbTitle);
+        Assert.Null(enriched.Title);
+        _db.SetSubscription("tt001", owner, "remove", null);
+        _db.SetSubscription("tt001", owner, "watch", null);
+        Assert.Null(Assert.Single(_db.Subscriptions()).Title);
+    }
+
+    public class MovieProvider : DispatchProxy
+    {
+        public int Calls;
+        protected override object Invoke(MethodInfo? method, object?[]? args)
+        {
+            Calls++;
+            var query = Assert.IsType<RemoteSearchQuery<MovieInfo>>(args![0]);
+            Assert.Equal("tt001", query.SearchInfo.ProviderIds["Imdb"]);
+            return Task.FromResult<IEnumerable<RemoteSearchResult>>([
+                new() { Name = "Falscher Film", ProviderIds = new() { ["Imdb"] = "tt002" } },
+                new() { Name = "Testfilm", ProductionYear = 1989, ProviderIds = new() { ["Imdb"] = "tt001" } }
+            ]);
+        }
+    }
 
     [Fact]
     public async Task WatchOnlyIdsAreIdentifiedWithoutANetzkinoEntry()

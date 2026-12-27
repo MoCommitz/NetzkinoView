@@ -30,8 +30,8 @@ public sealed partial class Catalog(string directory)
         using var cmd = db.CreateCommand();
         cmd.CommandText = "PRAGMA user_version";
         var version = (long)cmd.ExecuteScalar()!;
-        if (version > 7) throw new InvalidDataException("Unbekannte Schemaversion.");
-        if (version is >= 1 and <= 6)
+        if (version > 8) throw new InvalidDataException("Unbekannte Schemaversion.");
+        if (version is >= 1 and <= 7)
         {
             using var backup = new SqliteConnection(new SqliteConnectionStringBuilder
             {
@@ -122,6 +122,16 @@ public sealed partial class Catalog(string directory)
             cmd.CommandText = """
                 CREATE TABLE IF NOT EXISTS index_requests(target TEXT PRIMARY KEY, started INTEGER NOT NULL);
                 PRAGMA user_version=7;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        if (version < 8)
+        {
+            cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS watch_titles(
+                    imdb TEXT PRIMARY KEY REFERENCES watchlist(imdb) ON DELETE CASCADE,
+                    title TEXT NOT NULL, year INTEGER);
+                PRAGMA user_version=8;
                 """;
             cmd.ExecuteNonQuery();
         }

@@ -72,6 +72,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<IDownloadHost, JellyfinDownloadHost>();
         services.AddSingleton<DownloadQueue>();
         services.AddSingleton<SubscriptionService>();
+        services.AddSingleton<WatchTitleLookup>();
         services.AddHostedService(sp => sp.GetRequiredService<DownloadQueue>());
         services.AddHttpClient("NetzkinoView.Transfer", c => c.Timeout = TimeSpan.FromSeconds(30))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler

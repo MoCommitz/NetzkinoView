@@ -29,10 +29,16 @@ const path = require('node:path');
           ajax: async ({url,data}) => {
             if (url.includes('/Lists/Favorite/')) return;
             if (url.endsWith('Lists/Category/42')) { label = JSON.parse(data); return; }
+            if (url.endsWith('/Lists/tt0100762/title')) {
+              const entry = entries.get('tt0100762');
+              entry.Title = 'Testfilm';
+              entry.Year = 1989;
+              return { Title:entry.Title, Year:entry.Year };
+            }
             if (url.includes('/Lists/')) {
               const [Imdb,mode] = url.split('/').slice(-2);
               if (mode === 'remove') entries.delete(Imdb);
-              else entries.set(Imdb,{Imdb,Auto:mode==='auto',Status:'Wartet',ImdbTitle:'Testfilm',Year:1989});
+              else entries.set(Imdb,{Imdb,Auto:mode==='auto',Status:'Wartet',Title:Imdb === 'tt0100762' ? null : 'Film 0'});
               return;
             }
             if (url.endsWith('/ImportLink') && JSON.parse(data) === 'https://www.netzkino.de/details/ice-storm')
@@ -71,7 +77,7 @@ const path = require('node:path');
             if (url.endsWith('Imdb')) return { State:state, Percent:7, Data:{Titles:25, Rated:24, Completed:null} };
             if (url.endsWith('Sync')) return { Run:run, Completed:3, Total:18 };
             if (url.endsWith('Status')) return { Films:25, Categories:1, Licensed:25, Expiring:1 };
-            if (url.includes('Poster/')) return { Image:image };
+            if (url.includes('Poster/')) return { Image:url.endsWith('/2') ? 'broken' : image };
             const query = new URLSearchParams(url.split('?')[1]);
             window.lastQuery = query;
             const page = Number(query.get('page'));
@@ -92,6 +98,9 @@ const path = require('node:path');
       await p.click('#nkStop');
       await p.getByText(/Abgebrochen/).waitFor();
       await cards.first().locator('img').waitFor();
+      await cards.first().getByText('Kein Cover').waitFor({state:'detached'});
+      await cards.nth(1).getByText('Kein Cover').waitFor();
+      await cards.nth(1).locator('img').waitFor({state:'detached'});
       assert.equal(await cards.count(),24);
       await p.click('#nkCompare');
       await p.getByText(/1 vorhanden · 1 unsicher/).waitFor();
@@ -126,6 +135,8 @@ const path = require('node:path');
       await p.click('#nkTabSearch');
       await cards.first().getByText(/7,8.*12\.345 Stimmen/).waitFor();
       await cards.first().click();
+      await p.locator('#nkInfo img').waitFor();
+      await p.locator('#nkInfo').getByText('Kein Cover').waitFor({state:'detached'});
       await p.getByText('♡ Als Favorit speichern').click();
       await p.getByText('♥ Favorit entfernen').waitFor();
       await p.locator('#nkInfo').getByText('Download abonnieren',{exact:true}).click();

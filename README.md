@@ -2,15 +2,19 @@
 
 Natives Plugin für Jellyfin 12.4.0 mit .NET 10. Streaming ist nicht integriert. Manuelle Downloads sind standardmäßig deaktiviert.
 
-## NetzkinoView 0.9.0
+## NetzkinoView 0.9.1
+
+Der Hinweis „Kein Cover“ verschwindet in der Übersicht und in den Filmdetails, sobald das Bild geladen ist. Bei fehlenden oder fehlerhaften Bildern bleibt er sichtbar.
 
 **Merkliste & Abos** ist eine gemeinsame Liste für Administratoren. Trage eine IMDb-ID wie `tt0100762` oder einen IMDb-Titellink ein. Mit **Download abonnieren** legst du direkt ein einmaliges Abo an. Das geht auch in den Filmdetails. Für eine unverbindliche Auswahl kannst du Favoriten verwenden. Bestehende Merkeinträge ohne Abo bleiben beim Upgrade unverändert.
 
-Mit eingeschalteter IMDb-Funktion erscheinen lokal vorhandene Titel, Erscheinungsjahr, Bewertung und Stimmen direkt in der Liste. Für unbekannte IDs liest der nächste IMDb-Abgleich die Daten auch ohne Netzkino-Treffer ein. Der Standardtermin ist 05:00 Uhr Serverzeit. Mit **Einstellungen → IMDb aktualisieren** kannst du den Abgleich vorziehen. Die Eingabe selbst löst keinen großen Datensatzdownload aus.
+Beim Eintragen und Öffnen der Liste zeigt das Plugin lokale Titel sofort an. Fehlt der Titel, fragt Jellyfin mit der IMDb-ID seine aktiven Film-Metadatenanbieter ab. Das funktioniert auch bei deaktiviertem IMDb-Datensatzimport. Bei exakt passender ID speichert das Plugin Titel und Jahr zusammen mit dem Listeneintrag. Ohne Treffer bleibt die ID sichtbar und beim nächsten Öffnen startet ein neuer Versuch.
+
+Mit aktivierter IMDb-Funktion ergänzt der IMDb-Abgleich Originaltitel, Erscheinungsjahr, Bewertung und Stimmen, soweit verfügbar. Der Standardtermin ist 05:00 Uhr Serverzeit. Mit **Einstellungen → IMDb aktualisieren** kannst du den Abgleich vorziehen.
 
 Ein Abo setzt eine gültige Zielbibliothek und deine Bestätigung der Speicherberechtigung voraus. Nach einem vollständigen erfolgreichen Katalogabgleich prüft das Plugin aktuelle Angebote, Berechtigung und Ziel. Mehrdeutige Katalogtreffer, Bibliothekstreffer per IMDb-ID oder Titel und Jahr sowie vorhandene Aufträge verhindern einen zusätzlichen automatischen Download. Ein Teilabgleich oder lokaler Import startet keine Abos.
 
-Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagenen Auftrag kannst du in **Downloads** fortsetzen. **Abo entfernen** löscht den Eintrag und lässt eingereihte Aufträge unverändert. Vor der Migration von Schema 6 sichert das Plugin die Datenbank als `netzkinoview-v6.backup.db`.
+Beim Einreihen wird das Abo wieder zu einem gemerkten Film. Einen fehlgeschlagenen Auftrag kannst du in **Downloads** fortsetzen. **Abo entfernen** löscht den Eintrag und lässt eingereihte Aufträge unverändert. Vor der Migration von Schema 7 auf 8 sichert das Plugin die Datenbank als `netzkinoview-v7.backup.db`.
 
 **Beliebt** kombiniert IMDb-Bewertung und Stimmenzahl. Die Sortierung und der Filter **Beliebt ab** verwenden den Wert `(Bewertung × Stimmen + 6,0 × 10.000) / (Stimmen + 10.000)`. Der Ausgangswert 6,0 und 10.000 Vergleichsstimmen sind lokale Gewichtungen. Bei 10.000 Stimmen zählt die tatsächliche Bewertung zur Hälfte. Fehlende Werte stehen bei der Sortierung am Ende und fallen beim Mindestwert heraus.
 
