@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.9.1.0",
+        "changelog": "„Kein Cover“ verschwindet nach dem Laden des Bildes. Merkliste und Abos suchen fehlende Titel sofort über Jellyfins aktive Metadatenanbieter anhand der IMDb-ID. Vor der Migration auf Schema 8 wird die Datenbank gesichert.",
+        "timestamp": "2026-12-27T22:26:42Z",
+        "sourceUrl": "https://github.com/MoCommitz/NetzkinoView/releases/download/v0.9.1/NetzkinoView-0.9.1.zip",
+        "checksum": "098ca3d28aefcf7362910f471c3c3e2f",
+        "targetAbi": "12.4.0.0"
+      },
+      {
         "version": "0.9.0.0",
         "changelog": "Neue Merkeinträge sind einmalige Download-Abos. IMDb-Titel für die Merkliste, gewichtete Sortierung und Filter „Beliebt“, einstellbarer Scanabstand pro Zielordner (Standard 30 Minuten) und übersichtlichere Downloadkarten. Bestehende inaktive Einträge bleiben unverändert.",
         "timestamp": "2026-12-26T19:15:02Z",
